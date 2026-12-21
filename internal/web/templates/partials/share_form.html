@@ -1,9 +1,9 @@
 {{define "share_form"}}
 <div class="modal-backdrop">
-<div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+<div class="modal wide" role="dialog" aria-modal="true" aria-labelledby="modal-title">
 <form hx-post="/shares/save" hx-target="#modal" hx-disabled-elt="find button[type=submit]">
   <header class="modal-head">
-    <h2 id="modal-title">{{if .IsNew}}Novo compartilhamento{{else}}Editar “{{.Original}}”{{end}}</h2>
+    <h2 id="modal-title">{{if .IsNew}}Nova pasta{{else}}Editar “{{.Original}}”{{end}}</h2>
     <button type="button" class="btn ghost small" data-modal-close>Fechar</button>
   </header>
   <div class="modal-body">

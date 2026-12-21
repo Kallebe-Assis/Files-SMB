@@ -147,3 +147,9 @@ func (r *Real) PathState(path string) PathInfo {
 func (r *Real) FSRoot(path string) string { return path }
 
 func (r *Real) DiskUsage(path string) (uint64, uint64, error) { return diskUsage(path) }
+
+func (r *Real) CheckPassword(ctx context.Context, name, password string) error {
+	_, err := r.helper(ctx, password+"\n", "auth", name)
+	return err
+}
+func (r *Real) MountPoint(path string) string { return mountPoint(path) }

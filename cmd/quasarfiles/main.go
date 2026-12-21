@@ -113,6 +113,11 @@ func serve(args []string) {
 		}
 	}
 
+	// Porta do acesso pelo domínio (Configurações). No demo, 8080 para não precisar de permissão.
+	extraAddr := env("QF_DOMAIN_ADDR", ":80")
+	if *demo {
+		extraAddr = "127.0.0.1:8080"
+	}
 	allowed := parseRoots(*roots)
 	if len(allowed) == 0 {
 		log.Fatal("nenhuma raiz permitida válida em QF_ALLOWED_ROOTS")
@@ -122,10 +127,14 @@ func serve(args []string) {
 		SecureCookies: *cert != "",
 		Demo:          *demo,
 		AdminFile:     filepath.Join(*dataDir, "admin.json"),
+		AdminsFile:    filepath.Join(*dataDir, "admins.json"),
+		SettingsFile:  filepath.Join(*dataDir, "settings.json"),
+		ExtraAddr:     extraAddr,
 	}, sys)
 	if err != nil {
 		log.Fatal(err)
 	}
+	srv.StartAccess()
 
 	httpSrv := &http.Server{
 		Addr:              *listen,

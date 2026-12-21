@@ -132,6 +132,7 @@ func CreateAdminOnce(path, user, password string) error {
 type Session struct {
 	ID       string
 	User     string
+	Local    bool // conta do painel (administrador do 1º acesso); false = usuário do Samba
 	CSRF     string
 	created  time.Time
 	lastSeen time.Time
@@ -157,9 +158,9 @@ func token() string {
 }
 
 // Create abre uma sessão nova.
-func (s *Sessions) Create(user string) *Session {
+func (s *Sessions) Create(user string, local bool) *Session {
 	now := time.Now()
-	sess := &Session{ID: token(), User: user, CSRF: token(), created: now, lastSeen: now}
+	sess := &Session{ID: token(), User: user, Local: local, CSRF: token(), created: now, lastSeen: now}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for id, old := range s.m { // limpeza oportunista
@@ -250,4 +251,15 @@ func (l *Limiter) Reset(ip string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	delete(l.m, ip)
+}
+
+// DeleteUser encerra todas as sessões de um usuário (removido ou bloqueado).
+func (s *Sessions) DeleteUser(user string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for id, x := range s.m {
+		if x.User == user && !x.Local {
+			delete(s.m, id)
+		}
+	}
 }

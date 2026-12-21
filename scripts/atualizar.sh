@@ -109,6 +109,7 @@ reverter() {
 }
 
 titulo "Ajustes do Samba e do disco"
+garantir_pacotes_novos
 garantir_grupo_painel
 garantir_smb3
 checar_disco_dados

@@ -1,0 +1,51 @@
+{{define "explorer_summary"}}<div>
+<h2 class="section-title">Compartilhamentos · {{bytes .Bytes}} em {{num .Files}} arquivo(s)</h2>
+<section class="panel flush">
+  <table>
+    <thead><tr><th>Nome</th><th class="num">Tamanho</th><th class="num">Arquivos</th><th class="num">Pastas</th><th>Última alteração</th><th class="right">Ações</th></tr></thead>
+    <tbody>
+    {{range .Shares}}
+      <tr>
+        <td>{{if .Err}}<strong>{{.Name}}</strong><div class="sub err">{{.Err}}</div>{{else}}<a class="strong" href="/files/browse?share={{.Name}}">{{.Name}}</a><div class="sub mono">{{.Path}}</div>{{end}}</td>
+        {{if .Err}}<td colspan="4" class="muted">—</td><td></td>{{else}}
+        <td class="num">{{if .Totals.Partial}}mais de {{end}}{{bytes .Totals.Bytes}}</td>
+        <td class="num">{{num .Totals.Files}}</td>
+        <td class="num">{{num .Totals.Dirs}}</td>
+        <td class="nowrap">{{if .Last.IsZero}}<span class="muted">—</span>{{else}}{{data .Last}}{{end}}</td>
+        <td class="right row-actions"><a class="btn small" href="/files/browse?share={{.Name}}">Abrir</a><a class="btn small" href="/files?share={{.Name}}&amp;ordem=data">Pesquisar</a></td>
+        {{end}}
+      </tr>
+    {{else}}
+      <tr><td colspan="6" class="muted">Nenhum compartilhamento disponível para você.</td></tr>
+    {{end}}
+    </tbody>
+  </table>
+</section>
+
+<div class="grid-2">
+  <section>
+    <h2 class="section-title">Alterados recentemente</h2>
+    <div class="panel flush">
+      <table>
+        <tbody>
+        {{range .Recent}}
+          <tr><td><a href="{{.Link}}" download>{{.Name}}</a><div class="sub"><a href="{{.FolderLink}}">{{.Share}}{{with .Folder}}/{{.}}{{end}}</a></div></td><td class="right nowrap">{{data .Mod}}</td></tr>
+        {{else}}<tr><td class="muted">Nenhum arquivo.</td></tr>{{end}}
+        </tbody>
+      </table>
+    </div>
+  </section>
+  <section>
+    <h2 class="section-title">Maiores arquivos</h2>
+    <div class="panel flush">
+      <table>
+        <tbody>
+        {{range .Biggest}}
+          <tr><td><a href="{{.Link}}" download>{{.Name}}</a><div class="sub"><a href="{{.FolderLink}}">{{.Share}}{{with .Folder}}/{{.}}{{end}}</a></div></td><td class="right nowrap">{{bytes .Size}}</td></tr>
+        {{else}}<tr><td class="muted">Nenhum arquivo.</td></tr>{{end}}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>
+</div>{{end}}

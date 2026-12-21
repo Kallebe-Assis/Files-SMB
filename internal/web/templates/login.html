@@ -1,7 +1,7 @@
 {{define "content"}}
 <form class="card login" method="post" action="/login">
-  <div class="brand big">QuasarFiles</div>
-  <p class="muted">Entre com o administrador do painel.</p>
+  <div class="brand big"><img class="brand-logo big" src="/static/logo.png" alt="" width="120" height="90">QuasarFiles</div>
+  <p class="muted">Use o mesmo usuário e senha das pastas de rede.</p>
   {{with .Data.Error}}<div class="alert error" role="alert">{{.}}</div>{{end}}
   <label class="field">Usuário
     <input name="user" autocomplete="username" value="{{.Data.User}}" required autofocus>

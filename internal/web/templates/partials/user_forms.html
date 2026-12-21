@@ -1,6 +1,6 @@
 {{define "user_form"}}
 <div class="modal-backdrop">
-<div class="modal narrow" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+<div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
 <form hx-post="/users/new" hx-target="#modal" hx-disabled-elt="find button[type=submit]" autocomplete="off">
   <header class="modal-head">
     <h2 id="modal-title">Novo usuário</h2>
@@ -13,6 +13,7 @@
       {{with index .Errors "name"}}<span class="err">{{.}}</span>{{else}}<span class="hint">Cria a conta no Linux sem shell (nologin) e no Samba.</span>{{end}}
     </label>
     {{template "password_field" .}}
+    {{template "share_checks" .}}
   </div>
   <footer class="modal-foot">
     <button type="button" class="btn ghost" data-modal-close>Cancelar</button>
@@ -53,4 +54,42 @@
   </span>
   {{with index .Errors "password"}}<span class="err">{{.}}</span>{{else}}<span class="hint">Mínimo de 8 caracteres.</span>{{end}}
 </label>
+{{end}}
+
+{{define "share_checks"}}
+<fieldset class="field">
+  <legend>Pastas que o usuário acessa</legend>
+  {{range .Rows}}
+    {{if eq .Mode "restrito"}}
+    <label class="check"><input type="checkbox" name="shares" value="{{.Name}}"{{if .Checked}} checked{{end}}> <span><strong>{{.Name}}</strong> <span class="sub mono">{{.Path}}</span>{{if .Others}} <span class="sub">· também: {{join .Others ", "}}</span>{{end}}</span></label>
+    {{else}}
+    <label class="check disabled"><input type="checkbox" checked disabled> <span><strong>{{.Name}}</strong> <span class="sub">{{if eq .Mode "publico"}}pública: qualquer pessoa da rede acessa{{else}}aberta a todos os usuários do Samba{{end}}</span></span></label>
+    {{end}}
+  {{else}}
+    <p class="muted">Nenhuma pasta compartilhada ainda.</p>
+  {{end}}
+  <span class="hint">Pastas abertas a todos não podem ser desmarcadas aqui: para restringir, edite a pasta em Compartilhamentos e escolha os usuários.</span>
+</fieldset>
+{{end}}
+
+{{define "user_shares"}}
+<div class="modal-backdrop">
+<div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+<form hx-post="/users/shares" hx-target="#modal" hx-disabled-elt="find button[type=submit]">
+  <header class="modal-head">
+    <h2 id="modal-title">Pastas de “{{.Name}}”</h2>
+    <button type="button" class="btn ghost small" data-modal-close>Fechar</button>
+  </header>
+  <div class="modal-body">
+    {{with .Output}}<div class="alert error"><pre>{{.}}</pre></div>{{end}}
+    <input type="hidden" name="name" value="{{.Name}}">
+    {{template "share_checks" .}}
+  </div>
+  <footer class="modal-foot">
+    <button type="button" class="btn ghost" data-modal-close>Cancelar</button>
+    <button type="submit" class="btn primary"><span class="spinner htmx-indicator" aria-hidden="true"></span>Salvar</button>
+  </footer>
+</form>
+</div>
+</div>
 {{end}}

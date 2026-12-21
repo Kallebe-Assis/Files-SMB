@@ -31,6 +31,8 @@ type System interface {
 	ListUsers(ctx context.Context) ([]User, error)
 	AddUser(ctx context.Context, name, password string) error
 	SetPassword(ctx context.Context, name, password string) error
+	// CheckPassword confere usuário e senha do Samba (login no painel). nil = senha certa.
+	CheckPassword(ctx context.Context, name, password string) error
 	SetUserEnabled(ctx context.Context, name string, enabled bool) error
 	DeleteUser(ctx context.Context, name string) error
 	MakeDir(ctx context.Context, path string) error
@@ -40,6 +42,8 @@ type System interface {
 	// (no modo demonstração aponta para demo-data/fs).
 	FSRoot(path string) string
 	DiskUsage(path string) (total, free uint64, err error)
+	// MountPoint é onde o disco que contém path está montado ("/" = disco do sistema; "" = desconhecido).
+	MountPoint(path string) string
 }
 
 // CommandError carrega a saída do comando que falhou.

@@ -33,7 +33,7 @@ func TestLimiter(t *testing.T) {
 
 func TestSessions(t *testing.T) {
 	s := NewSessions(time.Minute, time.Hour)
-	x := s.Create("admin")
+	x := s.Create("admin", true)
 	if s.Get(x.ID) == nil || s.Get("inexistente") != nil {
 		t.Fatal("sessão errada")
 	}

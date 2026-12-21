@@ -32,6 +32,9 @@ type Config struct {
 	SecureCookies bool
 	Demo          bool
 	AdminFile     string
+	AdminsFile    string // usuários do Samba marcados como administradores do painel
+	SettingsFile  string // configurações feitas pela tela (domínio, porta 80)
+	ExtraAddr     string // endereço da porta extra do acesso pelo domínio (":80")
 }
 
 // Server é o painel.
@@ -43,8 +46,14 @@ type Server struct {
 	pages     map[string]*template.Template
 	partials  *template.Template
 	applyMu   sync.Mutex // uma alteração do smb.conf por vez
-	statsMu   sync.Mutex
-	stats     map[string]files.Totals // resumo por pasta de compartilhamento (cache curto)
+	admins    *auth.Admins
+	idxMu     sync.Mutex
+	idx       map[string]*idxCache // índice de arquivos por pasta de compartilhamento
+	flushedAt time.Time
+	settings  Settings
+	extraMu   sync.Mutex
+	extra     *http.Server // porta 80 (acesso pelo domínio), quando ligada
+	extraErr  string
 	htmxLocal bool
 }
 
@@ -55,10 +64,23 @@ const (
 )
 
 var funcs = template.FuncMap{
-	"join":  strings.Join,
-	"bytes": func(n int64) string { return human(uint64(max(n, 0))) },
-	"num":   milhar,
-	"data":  func(t time.Time) string { return t.Local().Format("02/01/2006 15:04") },
+	"join": strings.Join,
+	"bytes": func(n any) string {
+		switch v := n.(type) {
+		case uint64:
+			return human(v)
+		case int64:
+			return human(uint64(max(v, 0)))
+		case int:
+			return human(uint64(max(v, 0)))
+		}
+		return "—"
+	},
+	"num":  milhar,
+	"kind": files.KindLabel,
+	// data e hora viram <time>: o app.js mostra no fuso do navegador (o servidor costuma estar em UTC).
+	"data": func(t time.Time) template.HTML { return quando(t, "data") },
+	"hora": func(t time.Time) template.HTML { return quando(t, "hora") },
 	// estado traduz a saída do "systemctl is-active".
 	"estado": func(s string) string {
 		switch s {
@@ -85,18 +107,26 @@ func New(cfg Config, sys system.System) (*Server, error) {
 		sessions: auth.NewSessions(30*time.Minute, 12*time.Hour),
 		limiter:  auth.NewLimiter(5, time.Minute),
 		pages:    map[string]*template.Template{},
-		stats:    map[string]files.Totals{},
+		idx:      map[string]*idxCache{},
 	}
-	for _, p := range []string{"login", "setup", "dashboard", "shares", "users", "files"} {
+	admins, err := auth.LoadAdmins(cfg.AdminsFile)
+	if err != nil {
+		return nil, err
+	}
+	s.admins = admins
+	if s.settings, err = loadSettings(cfg.SettingsFile); err != nil {
+		return nil, err
+	}
+	for _, p := range []string{"login", "setup", "dashboard", "shares", "users", "files", "explorer", "account", "settings"} {
 		t, err := template.New("").Funcs(funcs).ParseFS(assets, "templates/layout.html", "templates/"+p+".html")
 		if err != nil {
 			return nil, err
 		}
 		s.pages[p] = t
 	}
-	pt, err := template.New("").Funcs(funcs).ParseFS(assets, "templates/partials/*.html")
-	if err != nil {
-		return nil, err
+	pt, err2 := template.New("").Funcs(funcs).ParseFS(assets, "templates/partials/*.html")
+	if err2 != nil {
+		return nil, err2
 	}
 	s.partials = pt
 	_, err = fs.Stat(assets, "static/htmx.min.js")
@@ -117,25 +147,36 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /login", s.loginSubmit)
 	mux.Handle("POST /logout", s.auth(s.logout))
 
+	// Todos os usuários logados (administradores e usuários do Samba).
 	mux.Handle("GET /{$}", s.auth(s.dashboard))
-	mux.Handle("POST /service/{action}", s.auth(s.serviceAction))
-
-	mux.Handle("GET /shares", s.auth(s.sharesPage))
-	mux.Handle("GET /shares/new", s.auth(s.shareNew))
-	mux.Handle("GET /shares/edit", s.auth(s.shareEdit))
-	mux.Handle("POST /shares/save", s.auth(s.shareSave))
-	mux.Handle("POST /shares/delete", s.auth(s.shareDelete))
-	mux.Handle("GET /shares/stats", s.auth(s.shareStats))
-	mux.Handle("GET /files", s.auth(s.filesPage))
+	mux.Handle("GET /dash/storage", s.auth(s.dashStorage))
+	mux.Handle("GET /files", s.auth(s.explorerPage))
+	mux.Handle("GET /files/summary", s.auth(s.explorerSummary))
+	mux.Handle("GET /files/browse", s.auth(s.filesPage))
 	mux.Handle("GET /files/download", s.auth(s.fileDownload))
+	mux.Handle("GET /account", s.auth(s.accountPage))
+	mux.Handle("POST /account/password", s.auth(s.accountPassword))
 
-	mux.Handle("GET /users", s.auth(s.usersPage))
-	mux.Handle("GET /users/new", s.auth(s.userNew))
-	mux.Handle("POST /users/new", s.auth(s.userCreate))
-	mux.Handle("GET /users/password", s.auth(s.userPasswordForm))
-	mux.Handle("POST /users/password", s.auth(s.userPasswordSave))
-	mux.Handle("POST /users/toggle", s.auth(s.userToggle))
-	mux.Handle("POST /users/delete", s.auth(s.userDelete))
+	// Somente administradores.
+	mux.Handle("POST /service/{action}", s.admin(s.serviceAction))
+	mux.Handle("GET /shares", s.admin(s.sharesPage))
+	mux.Handle("GET /shares/new", s.admin(s.shareNew))
+	mux.Handle("GET /shares/edit", s.admin(s.shareEdit))
+	mux.Handle("POST /shares/save", s.admin(s.shareSave))
+	mux.Handle("POST /shares/delete", s.admin(s.shareDelete))
+	mux.Handle("GET /shares/stats", s.admin(s.shareStats))
+	mux.Handle("GET /users", s.admin(s.usersPage))
+	mux.Handle("GET /users/new", s.admin(s.userNew))
+	mux.Handle("POST /users/new", s.admin(s.userCreate))
+	mux.Handle("GET /users/password", s.admin(s.userPasswordForm))
+	mux.Handle("POST /users/password", s.admin(s.userPasswordSave))
+	mux.Handle("POST /users/toggle", s.admin(s.userToggle))
+	mux.Handle("POST /users/delete", s.admin(s.userDelete))
+	mux.Handle("POST /users/admin", s.admin(s.userAdmin))
+	mux.Handle("GET /settings", s.admin(s.settingsPage))
+	mux.Handle("POST /settings", s.admin(s.settingsSave))
+	mux.Handle("GET /users/shares", s.admin(s.userSharesForm))
+	mux.Handle("POST /users/shares", s.admin(s.userSharesSave))
 
 	return s.headers(mux)
 }
@@ -182,6 +223,9 @@ func (s *Server) auth(h handlerFunc) http.Handler {
 			s.redirect(w, r, "/login")
 			return
 		}
+		if r.Header.Get("X-QF-Refresh") == "1" {
+			s.flushIndex() // botão Atualizar: recalcula tamanhos e índices
+		}
 		if r.Method == http.MethodPost {
 			tok := r.Header.Get("X-CSRF-Token")
 			if tok == "" {
@@ -191,6 +235,27 @@ func (s *Server) auth(h handlerFunc) http.Handler {
 				http.Error(w, "Requisição recusada (CSRF). Recarregue a página.", http.StatusForbidden)
 				return
 			}
+		}
+		h(w, r, sess)
+	})
+}
+
+// isAdmin: o administrador do 1º acesso sempre; usuários do Samba só se marcados na aba Usuários.
+func (s *Server) isAdmin(sess *auth.Session) bool {
+	return sess != nil && (sess.Local || s.admins.Is(sess.User))
+}
+
+// admin é como auth, mas só deixa passar administradores.
+func (s *Server) admin(h handlerFunc) http.Handler {
+	return s.auth(func(w http.ResponseWriter, r *http.Request, sess *auth.Session) {
+		if !s.isAdmin(sess) {
+			if r.Method == http.MethodGet && r.Header.Get("HX-Request") == "" {
+				s.setFlash(w, "error", "Essa área é só para administradores.")
+				http.Redirect(w, r, "/", http.StatusSeeOther)
+				return
+			}
+			http.Error(w, "Somente administradores.", http.StatusForbidden)
+			return
 		}
 		h(w, r, sess)
 	})
@@ -239,6 +304,7 @@ type pageData struct {
 	Title     string
 	Active    string
 	User      string
+	IsAdmin   bool
 	CSRF      string
 	Flash     *flash
 	Demo      bool
@@ -250,7 +316,7 @@ type pageData struct {
 func (s *Server) page(sess *auth.Session, title, active string, data any) pageData {
 	pd := pageData{Title: title, Active: active, Data: data}
 	if sess != nil {
-		pd.User, pd.CSRF = sess.User, sess.CSRF
+		pd.User, pd.CSRF, pd.IsAdmin = sess.User, sess.CSRF, s.isAdmin(sess)
 	}
 	return pd
 }
@@ -313,4 +379,17 @@ func errText(err error) string {
 		return ""
 	}
 	return err.Error()
+}
+
+// quando gera <time datetime="…" data-local="data|hora">; o texto é só a reserva sem JavaScript (UTC).
+func quando(t time.Time, modo string) template.HTML {
+	if t.IsZero() {
+		return ""
+	}
+	u := t.UTC()
+	txt := u.Format("02/01/2006 15:04") + " UTC"
+	if modo == "hora" {
+		txt = u.Format("15:04") + " UTC"
+	}
+	return template.HTML(`<time datetime="` + u.Format(time.RFC3339) + `" data-local="` + modo + `">` + txt + `</time>`)
 }

@@ -9,3 +9,4 @@ func diskUsage(string) (uint64, uint64, error) {
 }
 
 func onSystemDisk(string) bool { return false }
+func mountPoint(string) string { return "" }

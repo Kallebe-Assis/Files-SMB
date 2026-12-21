@@ -55,7 +55,7 @@ checar_disco_dados
 
 # ---------------- 2. pacotes ----------------
 titulo "Pacotes do sistema"
-PACOTES=(samba sudo curl ca-certificates iproute2 procps util-linux)
+PACOTES=(samba smbclient sudo curl ca-certificates iproute2 procps util-linux)
 FALTAM=()
 for p in "${PACOTES[@]}"; do dpkg -s "$p" 2>/dev/null | grep -q "^Status: install ok installed" || FALTAM+=("$p"); done
 if (( ${#FALTAM[@]} == 0 )); then

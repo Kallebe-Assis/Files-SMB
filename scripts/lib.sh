@@ -305,6 +305,16 @@ limpar_copias() {
 
 DISCO_DADOS=/mnt/storage
 
+# pacotes que versões novas passaram a usar (a atualização instala se faltar)
+garantir_pacotes_novos() {
+  local p falta=()
+  for p in smbclient; do dpkg -s "$p" 2>/dev/null | grep -q "^Status: install ok installed" || falta+=("$p"); done
+  if (( ${#falta[@]} == 0 )); then ok "pacotes necessários presentes"; return 0; fi
+  precheck_apt
+  run "lista de pacotes atualizada" apt-get update -q
+  run_critico "pacotes instalados (${falta[*]}): login dos usuários do Samba no painel" apt-get install -y -q -o Dpkg::Options::=--force-confold "${falta[@]}"
+}
+
 # o painel precisa do grupo sambashare para enxergar as pastas dos compartilhamentos
 garantir_grupo_painel() {
   if id -nG quasarfiles 2>/dev/null | tr ' ' '\n' | grep -qx sambashare; then ok "painel no grupo sambashare"
@@ -348,7 +358,7 @@ verificar_instalacao() {
   local esperada="${1:-}" porta; porta="$(http_port)"
 
   titulo "Verificando arquivos e permissões"
-  local p; for p in samba sudo curl; do checa "pacote $p instalado" dpkg -s "$p"; done
+  local p; for p in samba smbclient sudo curl; do checa "pacote $p instalado" dpkg -s "$p"; done
   checa "usuário de sistema quasarfiles existe" id quasarfiles
   checa "grupo sambashare existe" getent group sambashare
   local v; v="$("$APP/bin/quasarfiles" version 2>/dev/null | awk '{print $3}')"

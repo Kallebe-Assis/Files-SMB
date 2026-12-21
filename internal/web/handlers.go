@@ -4,9 +4,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"regexp"
-	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -76,7 +76,7 @@ func (s *Server) setupSubmit(w http.ResponseWriter, r *http.Request) {
 		fail("Não foi possível gravar o administrador: " + err.Error())
 		return
 	}
-	sess := s.sessions.Create(user)
+	sess := s.sessions.Create(user, true)
 	http.SetCookie(w, &http.Cookie{
 		Name: cookieSession, Value: sess.ID, Path: "/", HttpOnly: true,
 		SameSite: http.SameSiteStrictMode, Secure: s.cfg.SecureCookies,
@@ -116,15 +116,24 @@ func (s *Server) loginSubmit(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/setup", http.StatusSeeOther)
 		return
 	}
-	okPass := auth.VerifyPassword(pw, admin.Hash) // sempre roda, para não vazar tempo
-	if !okPass || user != admin.User {
+	// 1) administrador do painel (1º acesso); 2) usuário do Samba, conferido pelo helper.
+	local := auth.VerifyPassword(pw, admin.Hash) && user == admin.User // sempre roda, para não vazar tempo
+	ok := local
+	if !ok && samba.ReUser.MatchString(user) && pw != "" && len(pw) <= 128 && samba.SafeValue(pw) {
+		ctx, cancel := ctxFor(r)
+		ok = s.sys.CheckPassword(ctx, user, pw) == nil
+		cancel()
+	}
+	if !ok {
 		s.limiter.Fail(ip)
+		log.Printf("login: falhou para %q de %s", user, ip)
 		time.Sleep(300 * time.Millisecond)
 		fail("Usuário ou senha incorretos.")
 		return
 	}
 	s.limiter.Reset(ip)
-	sess := s.sessions.Create(admin.User)
+	sess := s.sessions.Create(user, local)
+	log.Printf("login: %s entrou de %s", user, ip)
 	http.SetCookie(w, &http.Cookie{
 		Name: cookieSession, Value: sess.ID, Path: "/", HttpOnly: true,
 		SameSite: http.SameSiteStrictMode, Secure: s.cfg.SecureCookies,
@@ -140,21 +149,13 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request, sess *auth.Sessi
 
 // ---------- Visão geral ----------
 
-type diskRow struct {
-	Path              string
-	Shares            []string
-	Total, Used, Free string
-	Pct               int
-	Err               string
-}
-
 type dashData struct {
 	Service       system.ServiceState
 	Protocol      string
 	SharesCount   int
 	UsersCount    int
 	UsersDisabled int
-	Disks         []diskRow
+	AdminsCount   int
 	ConfErr       string
 	UsersErr      string
 }
@@ -176,47 +177,26 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request, sess *auth.Se
 	ctx, cancel := ctxFor(r)
 	defer cancel()
 	d := dashData{Service: s.sys.ServiceStatus(ctx), Protocol: "—"}
-
 	if doc, err := s.loadConf(ctx); err != nil {
 		d.ConfErr = err.Error()
 	} else {
 		d.Protocol = samba.MinProtocol(doc)
-		shares := samba.List(doc)
-		d.SharesCount = len(shares)
-		byPath := map[string][]string{}
-		var paths []string
-		for _, sh := range shares {
-			if sh.Path == "" {
-				continue
-			}
-			if _, ok := byPath[sh.Path]; !ok {
-				paths = append(paths, sh.Path)
-			}
-			byPath[sh.Path] = append(byPath[sh.Path], sh.Name)
-		}
-		sort.Strings(paths)
-		for _, p := range paths {
-			row := diskRow{Path: p, Shares: byPath[p]}
-			if total, free, err := s.sys.DiskUsage(p); err != nil {
-				row.Err = err.Error()
-			} else if total > 0 {
-				used := total - free
-				row.Total, row.Used, row.Free = human(total), human(used), human(free)
-				row.Pct = int(used * 100 / total)
-			}
-			d.Disks = append(d.Disks, row)
-		}
 	}
-
-	if users, err := s.sys.ListUsers(ctx); err != nil {
-		d.UsersErr = err.Error()
-	} else {
-		d.UsersCount = len(users)
-		for _, u := range users {
-			if u.Disabled {
-				d.UsersDisabled++
+	if shares, err := s.visibleShares(ctx, sess); err == nil {
+		d.SharesCount = len(shares)
+	}
+	if s.isAdmin(sess) {
+		if users, err := s.sys.ListUsers(ctx); err != nil {
+			d.UsersErr = err.Error()
+		} else {
+			d.UsersCount = len(users)
+			for _, u := range users {
+				if u.Disabled {
+					d.UsersDisabled++
+				}
 			}
 		}
+		d.AdminsCount = len(s.admins.List()) + 1
 	}
 	s.render(w, r, "dashboard", s.page(sess, "Visão geral", "dashboard", d))
 }
@@ -464,6 +444,7 @@ func (s *Server) shareDelete(w http.ResponseWriter, r *http.Request, _ *auth.Ses
 type userRow struct {
 	system.User
 	Shares []string
+	Admin  bool
 }
 
 type usersData struct {
@@ -506,7 +487,7 @@ func (s *Server) usersPage(w http.ResponseWriter, r *http.Request, sess *auth.Se
 	}
 	for _, u := range users {
 		access, _ := userRefs(shares, u.Name)
-		d.Rows = append(d.Rows, userRow{User: u, Shares: access})
+		d.Rows = append(d.Rows, userRow{User: u, Shares: access, Admin: s.admins.Is(u.Name)})
 	}
 	s.render(w, r, "users", s.page(sess, "Usuários", "users", d))
 }
@@ -515,6 +496,7 @@ type userForm struct {
 	Name   string
 	Errors map[string]string
 	Output string
+	Rows   []userShareRow // pastas para escolher no cadastro
 }
 
 func validPassword(pw string) string {
@@ -529,8 +511,11 @@ func validPassword(pw string) string {
 	return ""
 }
 
-func (s *Server) userNew(w http.ResponseWriter, _ *http.Request, _ *auth.Session) {
-	s.renderPartial(w, "user_form", userForm{Errors: map[string]string{}})
+func (s *Server) userNew(w http.ResponseWriter, r *http.Request, _ *auth.Session) {
+	ctx, cancel := ctxFor(r)
+	defer cancel()
+	rows, _ := s.userShareRows(ctx, "", nil)
+	s.renderPartial(w, "user_form", userForm{Errors: map[string]string{}, Rows: rows})
 }
 
 func (s *Server) userCreate(w http.ResponseWriter, r *http.Request, _ *auth.Session) {
@@ -538,6 +523,8 @@ func (s *Server) userCreate(w http.ResponseWriter, r *http.Request, _ *auth.Sess
 	defer cancel()
 	f := userForm{Name: strings.TrimSpace(r.PostFormValue("name")), Errors: map[string]string{}}
 	pw := r.PostFormValue("password")
+	sel := checkedSet(r)
+	f.Rows, _ = s.userShareRows(ctx, "", sel)
 	if !samba.ReUser.MatchString(f.Name) {
 		f.Errors["name"] = "Use letras minúsculas, números, - ou _ (até 32), começando por letra."
 	}
@@ -554,6 +541,10 @@ func (s *Server) userCreate(w http.ResponseWriter, r *http.Request, _ *auth.Sess
 	if len(f.Errors) == 0 {
 		if err := s.sys.AddUser(ctx, f.Name, pw); err != nil {
 			f.Output = err.Error()
+		} else if out, err := s.setUserShares(ctx, f.Name, sel); err != nil {
+			s.setFlash(w, "error", "Usuário “"+f.Name+"” criado, mas as pastas não foram aplicadas: "+out)
+			s.redirect(w, r, "/users")
+			return
 		} else {
 			s.setFlash(w, "ok", "Usuário “"+f.Name+"” criado (sem acesso SSH).")
 			s.redirect(w, r, "/users")
@@ -596,6 +587,7 @@ func (s *Server) userToggle(w http.ResponseWriter, r *http.Request, _ *auth.Sess
 	} else if enable {
 		s.setFlash(w, "ok", "Usuário “"+name+"” desbloqueado.")
 	} else {
+		s.sessions.DeleteUser(name)
 		s.setFlash(w, "ok", "Usuário “"+name+"” bloqueado.")
 	}
 	s.redirect(w, r, "/users")
@@ -624,7 +616,33 @@ func (s *Server) userDelete(w http.ResponseWriter, r *http.Request, _ *auth.Sess
 	if err := s.sys.DeleteUser(ctx, name); err != nil {
 		s.setFlash(w, "error", err.Error())
 	} else {
+		s.sessions.DeleteUser(name)
+		if s.admins.Is(name) {
+			s.admins.Set(name, false)
+		}
 		s.setFlash(w, "ok", "Usuário “"+name+"” removido.")
+	}
+	s.redirect(w, r, "/users")
+}
+
+// userAdmin marca ou desmarca um usuário do Samba como administrador do painel.
+func (s *Server) userAdmin(w http.ResponseWriter, r *http.Request, sess *auth.Session) {
+	name, on := r.PostFormValue("name"), r.PostFormValue("admin") == "1"
+	switch {
+	case !samba.ReUser.MatchString(name):
+		s.setFlash(w, "error", "Usuário inválido.")
+	case !on && name == sess.User && !sess.Local:
+		s.setFlash(w, "error", "Você não pode tirar o seu próprio acesso de administrador.")
+	default:
+		if err := s.admins.Set(name, on); err != nil {
+			s.setFlash(w, "error", "Não foi possível gravar: "+err.Error())
+		} else if on {
+			log.Printf("admins: %s tornou %s administrador", sess.User, name)
+			s.setFlash(w, "ok", "“"+name+"” agora é administrador do painel.")
+		} else {
+			log.Printf("admins: %s tirou %s dos administradores", sess.User, name)
+			s.setFlash(w, "ok", "“"+name+"” agora é usuário comum do painel (só vê os arquivos dele).")
+		}
 	}
 	s.redirect(w, r, "/users")
 }

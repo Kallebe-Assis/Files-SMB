@@ -115,6 +115,20 @@ passwd)
 	echo "Senha alterada."
 	;;
 
+auth)
+	# Confere usuário e senha do Samba (login no painel). A senha chega pela entrada padrão e
+	# só vai para o smbclient pela variável PASSWD (visível apenas ao root). Saída 0 = senha certa.
+	valid_user "${1:-}"
+	IFS= read -r pw || die "Senha não informada."
+	[ -n "$pw" ] && [ "${#pw}" -le 128 ] || die "Senha inválida."
+	pdbedit -u "$1" >/dev/null 2>&1 || die "Usuário ou senha incorretos."
+	if PASSWD="$pw" timeout 15 smbclient -L 127.0.0.1 -U "$1" -m SMB3 -g </dev/null >/dev/null 2>&1; then
+		echo "ok"
+	else
+		die "Usuário ou senha incorretos."
+	fi
+	;;
+
 enable | disable)
 	valid_user "${1:-}"
 	pdbedit -u "$1" >/dev/null 2>&1 || die "Usuário não existe no Samba."
@@ -160,6 +174,6 @@ mkdir)
 	;;
 
 *)
-	die "Uso: helper {validate|apply|service|listusers|adduser|passwd|enable|disable|deluser|mkdir}"
+	die "Uso: helper {validate|apply|service|listusers|adduser|passwd|auth|enable|disable|deluser|mkdir}"
 	;;
 esac

@@ -6,10 +6,14 @@ Instalado, atualizado e removido pela **Central NQ**, seguindo o contrato (`Samb
 
 ## O painel (Fase 1)
 
-- **Visão geral:** status do `smbd`/`nmbd`, iniciar/parar/reiniciar/recarregar, contagem de shares e usuários, protocolo mínimo e uso de disco por pasta.
-- **Compartilhamentos:** listar, criar, editar e excluir. Mostra o estado da pasta (OK, inexistente, sem permissão, no disco do sistema), o tamanho e a quantidade de arquivos de cada compartilhamento (contagem com cache de 30 s), copia o caminho `\\host\share` e cria o diretório automaticamente.
-- **Arquivos:** navegar pelas pastas de cada compartilhamento (nome, tamanho, data) e baixar arquivos. Somente leitura; o acesso usa `os.Root`, que não deixa sair da pasta do compartilhamento, e cada download fica registrado no `journalctl -u quasarfiles`.
-- **Usuários:** criar (conta Linux sem shell + Samba), trocar a senha, bloquear/desbloquear e remover. Um usuário que ainda está em algum compartilhamento não pode ser removido.
+- **Quem entra:** o administrador criado no 1º acesso e qualquer usuário do Samba (mesmo usuário e senha das pastas de rede; o `qf-helper auth` confere a senha com o `smbclient`). Usuários do Samba marcados como administradores na aba Usuários também administram; os demais só veem a Visão geral e os arquivos das pastas que acessam pela rede.
+- **Visão geral:** status do Samba, protocolo mínimo, armazenamento por disco (gráfico de ocupação e barra por compartilhamento) e espaço por tipo de arquivo. Administradores também iniciam, param, reiniciam e recarregam o serviço.
+- **Arquivos:** visão de todos os compartilhamentos (tamanho, quantidade, última alteração, alterados recentemente, maiores arquivos), pesquisa por nome (sem diferença de acento e maiúsculas) com filtros por compartilhamento, pasta, arquivo/pasta, tipo, tamanho e data, navegação pelas pastas e download. Somente leitura; o acesso usa `os.Root`, que não deixa sair da pasta do compartilhamento, e cada login, download e troca de senha fica no `journalctl -u quasarfiles`. O índice de cada compartilhamento fica 60 s em cache (até 300 mil itens).
+- **Compartilhamentos** (administradores): criar, editar e excluir pastas, com estado da pasta (OK, inexistente, sem permissão, no disco do sistema), tamanho e quantidade de arquivos e cópia do caminho de rede.
+- **Usuários** (administradores): criar (conta Linux sem shell + Samba) já escolhendo as pastas, alterar as pastas de cada usuário, trocar a senha, tornar administrador, bloquear e remover.
+- **Minha conta:** cada um troca a própria senha. Para usuário do Samba, é a mesma senha das pastas de rede.
+- **Configurações → Acesso pelo domínio** (administradores): nome usado no DNS da rede e opção de atender também na porta 80 (HTTP), para o painel abrir em `http://nome` sem a porta. Liga e desliga sem reiniciar; fica em `/var/lib/quasarfiles/settings.json`. A porta principal (8445) continua, porque é por ela que a Central confere o painel. O serviço tem `CAP_NET_BIND_SERVICE` só para isso.
+- **Atualizar:** toda tela tem o botão Atualizar, que recalcula os dados (inclusive os tamanhos) com um indicador de carregamento.
 - **Validar e salvar:** toda alteração é gravada num arquivo temporário e validada com `testparm -s`. Depois o `smb.conf` atual vai para `/etc/samba/backups/` (ficam os 10 mais recentes), o novo é instalado e o `smbcontrol all reload-config` é executado, sem derrubar sessões.
 - **1º acesso:** a primeira tela cria o administrador do painel e depois some. Para recuperar o acesso, rode no servidor:
   `runuser -u quasarfiles -- quasarfiles set-admin -user admin`

@@ -1,0 +1,66 @@
+{{define "dash_storage"}}<div>
+<h2 class="section-title">Armazenamento</h2>
+{{range .Disks}}
+<section class="panel disk">
+  <div class="disk-chart">
+    <svg viewBox="0 0 42 42" width="128" height="128" role="img" aria-label="{{.Pct}}% ocupado">
+      <circle class="donut-track" cx="21" cy="21" r="15.9155" fill="none" stroke-width="5"/>
+      <circle class="donut-used {{.Level}}" cx="21" cy="21" r="15.9155" fill="none" stroke-width="5" stroke-dasharray="{{.Dash}}" stroke-dashoffset="25"/>
+      <text class="donut-text" x="21" y="21" text-anchor="middle" dominant-baseline="central">{{.Pct}}%</text>
+    </svg>
+  </div>
+  <div class="disk-info">
+    <div class="disk-head">
+      <div>
+        <div class="strong mono">{{.Mount}}</div>
+        <div class="sub">{{if .System}}<span class="st warn">Disco do sistema</span>: o ideal é guardar os arquivos num disco de dados montado.{{else}}Disco de dados{{end}}</div>
+      </div>
+      {{if .Err}}<span class="muted">{{.Err}}</span>{{else}}
+      <dl class="disk-nums">
+        <div><dt>Total</dt><dd>{{bytes .Total}}</dd></div>
+        <div><dt>Usado</dt><dd class="{{if .Level}}st {{.Level}}{{end}}">{{bytes .Used}}</dd></div>
+        <div><dt>Livre</dt><dd>{{bytes .Free}}</dd></div>
+      </dl>{{end}}
+    </div>
+    <table class="bars">
+      <tbody>
+      {{range .Shares}}
+        <tr>
+          <td class="bar-label">{{.Name}}</td>
+          <td class="bar-cell">{{if .Err}}<span class="sub err">{{.Err}}</span>{{else}}<svg class="bar" viewBox="0 0 100 8" preserveAspectRatio="none" aria-hidden="true"><rect class="bar-track" width="100" height="8"/><rect class="bar-fill" width="{{.Width}}" height="8"/></svg>{{end}}</td>
+          <td class="num nowrap">{{if not .Err}}{{if .Partial}}mais de {{end}}{{bytes .Bytes}}{{end}}</td>
+        </tr>
+      {{end}}
+      {{if .Other}}
+        <tr>
+          <td class="bar-label muted">Outros dados do disco</td>
+          <td class="bar-cell"><svg class="bar" viewBox="0 0 100 8" preserveAspectRatio="none" aria-hidden="true"><rect class="bar-track" width="100" height="8"/><rect class="bar-fill other" width="{{.OtherWidth}}" height="8"/></svg></td>
+          <td class="num nowrap muted">{{bytes .Other}}</td>
+        </tr>
+      {{end}}
+      </tbody>
+    </table>
+  </div>
+</section>
+{{else}}
+<section class="panel"><p class="muted">Nenhum compartilhamento com pasta configurada.</p></section>
+{{end}}
+
+{{if .Kinds}}
+<h2 class="section-title">Por tipo de arquivo · {{bytes .Bytes}} nos compartilhamentos</h2>
+<section class="panel">
+  <table class="bars">
+    <tbody>
+    {{range .Kinds}}
+      <tr>
+        <td class="bar-label"><a href="/files?cat={{.ID}}&amp;ordem=tamanho">{{.Label}}</a></td>
+        <td class="bar-cell"><svg class="bar" viewBox="0 0 100 8" preserveAspectRatio="none" aria-hidden="true"><rect class="bar-track" width="100" height="8"/><rect class="bar-fill" width="{{.Width}}" height="8"/></svg></td>
+        <td class="num nowrap">{{bytes .Bytes}}</td>
+        <td class="num nowrap muted">{{.Pct}}% · {{num .Files}} arquivo(s)</td>
+      </tr>
+    {{end}}
+    </tbody>
+  </table>
+</section>
+{{end}}
+</div>{{end}}

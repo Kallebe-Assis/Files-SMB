@@ -2,36 +2,49 @@
 <div class="page-head">
   <div>
     <h1>Usuários do Samba</h1>
-    <p class="muted">Contas usadas para acessar os compartilhamentos. São criadas sem acesso SSH.</p>
+    <p class="muted">Contas usadas nas pastas de rede e no login deste painel. São criadas sem acesso SSH.</p>
   </div>
   <div class="actions">
+    {{template "refresh"}}
     <button class="btn primary" hx-get="/users/new" hx-target="#modal">Novo usuário</button>
   </div>
 </div>
 
 {{with $d.Err}}<div class="alert error">Não foi possível listar os usuários: {{.}}</div>{{end}}
 
-<section class="panel flush">
+<section class="panel flush has-menus">
 {{if $d.Rows}}
 <table>
-  <thead><tr><th>Usuário</th><th>Status</th><th>Pastas com acesso</th><th class="right">Ações</th></tr></thead>
+  <thead><tr><th>Usuário</th><th>Status</th><th>Painel</th><th>Pastas com acesso</th><th class="right">Ações</th></tr></thead>
   <tbody>
   {{range $d.Rows}}
   <tr>
     <td><strong>{{.Name}}</strong></td>
     <td>{{if .Disabled}}<span class="st warn">Bloqueado</span>{{else}}<span class="st">Habilitado</span>{{end}}</td>
-    <td>{{if .Shares}}{{join .Shares ", "}}{{else}}<span class="muted">Nenhuma</span>{{end}}</td>
-    <td class="right row-actions">
-      <button class="btn small" hx-get="/users/password?name={{.Name}}" hx-target="#modal">Alterar senha</button>
-      <form hx-post="/users/toggle">
-        <input type="hidden" name="name" value="{{.Name}}">
-        {{if .Disabled}}<input type="hidden" name="enable" value="1"><button class="btn small" type="submit">Desbloquear</button>
-        {{else}}<input type="hidden" name="enable" value="0"><button class="btn small" type="submit">Bloquear</button>{{end}}
-      </form>
-      <form hx-post="/users/delete" hx-confirm="Remover o usuário “{{.Name}}” do Samba? Se a conta Linux foi criada pelo painel, ela também é apagada.">
-        <input type="hidden" name="name" value="{{.Name}}">
-        <button class="btn small danger" type="submit">Remover</button>
-      </form>
+    <td>{{if .Admin}}Administrador{{else}}<span class="muted">Usuário</span>{{end}}</td>
+    <td>{{if .Shares}}{{join .Shares ", "}}{{else}}<span class="muted">Nenhuma</span>{{end}} <button type="button" class="link-btn" hx-get="/users/shares?name={{.Name}}" hx-target="#modal">alterar</button></td>
+    <td class="right">
+      <div class="menu">
+        <button type="button" class="btn small icon-only" data-menu title="Opções" aria-label="Opções de {{.Name}}" aria-haspopup="true">{{template "icon-dots"}}</button>
+        <div class="menu-list" role="menu">
+          <button type="button" role="menuitem" hx-get="/users/shares?name={{.Name}}" hx-target="#modal">Pastas</button>
+          <button type="button" role="menuitem" hx-get="/users/password?name={{.Name}}" hx-target="#modal">Alterar senha</button>
+          <form hx-post="/users/admin"{{if .Admin}} hx-confirm="Tirar “{{.Name}}” dos administradores? Ele continua vendo os arquivos dele."{{else}} hx-confirm="Tornar “{{.Name}}” administrador? Ele poderá mexer em compartilhamentos, usuários e no serviço."{{end}}>
+            <input type="hidden" name="name" value="{{.Name}}">
+            {{if .Admin}}<input type="hidden" name="admin" value="0"><button type="submit" role="menuitem">Tirar administrador</button>
+            {{else}}<input type="hidden" name="admin" value="1"><button type="submit" role="menuitem">Tornar administrador</button>{{end}}
+          </form>
+          <form hx-post="/users/toggle">
+            <input type="hidden" name="name" value="{{.Name}}">
+            {{if .Disabled}}<input type="hidden" name="enable" value="1"><button type="submit" role="menuitem">Desbloquear</button>
+            {{else}}<input type="hidden" name="enable" value="0"><button type="submit" role="menuitem">Bloquear</button>{{end}}
+          </form>
+          <form hx-post="/users/delete" hx-confirm="Remover o usuário “{{.Name}}” do Samba? Se a conta Linux foi criada pelo painel, ela também é apagada.">
+            <input type="hidden" name="name" value="{{.Name}}">
+            <button class="danger" type="submit" role="menuitem">Remover</button>
+          </form>
+        </div>
+      </div>
     </td>
   </tr>
   {{end}}

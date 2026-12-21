@@ -2,7 +2,10 @@
 
 package system
 
-import "syscall"
+import (
+	"path/filepath"
+	"syscall"
+)
 
 func diskUsage(path string) (total, free uint64, err error) {
 	var st syscall.Statfs_t
@@ -21,4 +24,22 @@ func onSystemDisk(path string) bool {
 		return false
 	}
 	return a.Dev == b.Dev
+}
+
+// mountPoint sobe as pastas até achar onde o sistema de arquivos muda (o ponto de montagem).
+func mountPoint(path string) string {
+	var st syscall.Stat_t
+	if syscall.Stat(path, &st) != nil {
+		return ""
+	}
+	cur := filepath.Clean(path)
+	for cur != "/" {
+		parent := filepath.Dir(cur)
+		var pst syscall.Stat_t
+		if syscall.Stat(parent, &pst) != nil || pst.Dev != st.Dev {
+			return cur
+		}
+		cur = parent
+	}
+	return "/"
 }

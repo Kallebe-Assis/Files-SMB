@@ -20,13 +20,14 @@ type Fake struct {
 
 	mu    sync.Mutex
 	users map[string]bool // nome -> bloqueado
-	FSDir string          // pastas simuladas dos compartilhamentos
+	pw    map[string]string
+	FSDir string // pastas simuladas dos compartilhamentos
 	smbd  string
 }
 
 // NewFake cria a simulação com alguns usuários; os arquivos dos compartilhamentos ficam em fsDir.
 func NewFake(confPath, fsDir string) *Fake {
-	return &Fake{ConfPath: confPath, FSDir: fsDir, users: map[string]bool{"joao": false, "maria": false, "estagiario": true}, smbd: "active"}
+	return &Fake{ConfPath: confPath, FSDir: fsDir, users: map[string]bool{"joao": false, "maria": false, "estagiario": true}, pw: map[string]string{}, smbd: "active"}
 }
 
 func (f *Fake) ServiceStatus(context.Context) ServiceState {
@@ -92,21 +93,38 @@ func (f *Fake) ListUsers(context.Context) ([]User, error) {
 	return out, nil
 }
 
-func (f *Fake) AddUser(_ context.Context, name, _ string) error {
+func (f *Fake) AddUser(_ context.Context, name, pw string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if _, ok := f.users[name]; ok {
 		return &CommandError{Output: "usuário já existe"}
 	}
 	f.users[name] = false
+	f.pw[name] = pw
 	return nil
 }
 
-func (f *Fake) SetPassword(_ context.Context, name, _ string) error {
+func (f *Fake) SetPassword(_ context.Context, name, pw string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if _, ok := f.users[name]; !ok {
 		return &CommandError{Output: "usuário não encontrado"}
+	}
+	f.pw[name] = pw
+	return nil
+}
+
+// CheckPassword do demo: os usuários de exemplo usam a senha "demo1234".
+func (f *Fake) CheckPassword(_ context.Context, name, pw string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	disabled, ok := f.users[name]
+	want, has := f.pw[name]
+	if !has {
+		want = "demo1234"
+	}
+	if !ok || disabled || pw != want {
+		return &CommandError{Output: "Usuário ou senha incorretos."}
 	}
 	return nil
 }
@@ -140,8 +158,16 @@ func (f *Fake) FSRoot(path string) string {
 }
 
 func (f *Fake) DiskUsage(path string) (uint64, uint64, error) {
-	const tb = 1 << 40
-	total := uint64(2 * tb)
-	free := total - uint64(len(path)%7+3)*total/12
-	return total, free, nil
+	if f.MountPoint(path) == "/" {
+		return 32 << 30, 19 << 30, nil
+	}
+	return 2 << 40, 1240 << 30, nil
+}
+
+// MountPoint do demo: /mnt/storage é um disco de dados; o resto fica no disco do sistema.
+func (f *Fake) MountPoint(path string) string {
+	if path == "/mnt/storage" || strings.HasPrefix(path, "/mnt/storage/") {
+		return "/mnt/storage"
+	}
+	return "/"
 }
