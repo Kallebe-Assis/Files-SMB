@@ -135,12 +135,15 @@ func (r *Real) MakeDir(ctx context.Context, path string) error {
 	return err
 }
 
-func (r *Real) PathExists(path string) (bool, bool) {
+func (r *Real) PathState(path string) PathInfo {
 	st, err := os.Stat(path)
-	if err != nil {
-		return false, false
+	info := PathInfo{State: statePath(st, err)}
+	if info.State == PathOK {
+		info.SystemDisk = onSystemDisk(path)
 	}
-	return true, st.IsDir()
+	return info
 }
+
+func (r *Real) FSRoot(path string) string { return path }
 
 func (r *Real) DiskUsage(path string) (uint64, uint64, error) { return diskUsage(path) }

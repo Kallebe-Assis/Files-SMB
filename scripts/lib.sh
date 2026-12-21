@@ -301,6 +301,45 @@ limpar_copias() {
   ls -1dt "$BACKUPS"/arquivos-* 2>/dev/null | tail -n +4 | xargs -r rm -rf
 }
 
+# ---------------- ajustes do Samba e do disco (instalar e atualizar) ----------------
+
+DISCO_DADOS=/mnt/storage
+
+# o painel precisa do grupo sambashare para enxergar as pastas dos compartilhamentos
+garantir_grupo_painel() {
+  if id -nG quasarfiles 2>/dev/null | tr ' ' '\n' | grep -qx sambashare; then ok "painel no grupo sambashare"
+  else run "painel adicionado ao grupo sambashare" usermod -aG sambashare quasarfiles; fi
+}
+
+# protocolo mínimo SMB3, só quando o smb.conf não define um protocolo mínimo
+garantir_smb3() {
+  if grep -qiE '^\s*(server\s+)?min\s+protocol\s*=' "$SMBCONF"; then
+    ok "protocolo mínimo já definido no smb.conf (mantido)"
+    return 0
+  fi
+  awk 'BEGIN{d=0} {print} !d && tolower($0) ~ /^[ \t]*\[global\][ \t]*$/ {print "   server min protocol = SMB3"; d=1}' "$SMBCONF" > "$SMBCONF.qf"
+  if grep -q 'server min protocol = SMB3' "$SMBCONF.qf" && testparm -s "$SMBCONF.qf" >/dev/null 2>&1; then
+    install -d -m 0750 "$SMB_BACKUPS" && cp -p "$SMBCONF" "$SMB_BACKUPS/smb.conf.antes-smb3-$(date +%Y%m%d-%H%M%S)"
+    cat "$SMBCONF.qf" > "$SMBCONF"; rm -f "$SMBCONF.qf"
+    systemctl is-active --quiet smbd && smbcontrol all reload-config >/dev/null 2>&1
+    ok "protocolo mínimo SMB3 ativado (Windows 8/Server 2012 ou mais novo)"
+  else
+    rm -f "$SMBCONF.qf"
+    aviso "não consegui ativar SMB3 como mínimo; o Samba segue no padrão"
+  fi
+}
+
+# /mnt/storage deve ser um disco montado (mp0/mp1 no Proxmox), não uma pasta no disco do sistema
+checar_disco_dados() {
+  if [[ ! -e "$DISCO_DADOS" ]]; then
+    info "$DISCO_DADOS não existe: no Proxmox, adicione um ponto de montagem (Recursos → Adicionar → Ponto de montagem) com o caminho $DISCO_DADOS"
+  elif mountpoint -q "$DISCO_DADOS"; then
+    ok "$DISCO_DADOS é um disco montado ($(df -h --output=size "$DISCO_DADOS" | tail -1 | tr -d ' '))"
+  else
+    aviso "$DISCO_DADOS NÃO é um disco montado: os arquivos iriam para o disco do sistema. No Proxmox, adicione o ponto de montagem em $DISCO_DADOS"
+  fi
+}
+
 # ---------------- verificação completa ----------------
 
 # verificar_instalacao [versão esperada]
@@ -327,6 +366,8 @@ verificar_instalacao() {
   checa "serviço pode chamar o helper via sudo" runuser -u quasarfiles -- sudo -n -l "$APP/bin/qf-helper"
   [[ "$(stat -c '%U:%G:%a' "$ENVF" 2>/dev/null)" == root:quasarfiles:640 ]] && ok "configuração $ENVF protegida (640)" || erro "permissões de $ENVF erradas: $(stat -c '%U:%G:%a' "$ENVF" 2>&1)"
   [[ "$(stat -c '%U' "$DATA" 2>/dev/null)" == quasarfiles ]] && ok "pasta de dados $DATA" || erro "pasta $DATA ausente ou com dono errado"
+  id -nG quasarfiles 2>/dev/null | tr ' ' '\n' | grep -qx sambashare && ok "painel no grupo sambashare (enxerga as pastas)" || erro "o painel não está no grupo sambashare: usermod -aG sambashare quasarfiles && systemctl restart quasarfiles"
+  checar_disco_dados
 
   titulo "Verificando o Samba"
   checa "serviço smbd ativo" systemctl is-active --quiet smbd

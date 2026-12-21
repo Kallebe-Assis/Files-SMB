@@ -144,9 +144,17 @@ mkdir)
 	[ "$ok" = 1 ] || die "Pasta fora das raízes permitidas ($QF_ALLOWED_ROOTS)."
 	if [ ! -e "$real" ]; then
 		getent group "$SHARE_GROUP" >/dev/null || groupadd --system "$SHARE_GROUP"
-		mkdir -p -- "$real"
-		chgrp -- "$SHARE_GROUP" "$real"
-		chmod 2775 -- "$real"
+		# Cria uma pasta por vez: as pastas acima que ainda não existiam ficam acessíveis ao
+		# grupo (2750: entra e lista, não grava); a do compartilhamento fica 2775.
+		cur=""
+		IFS=/ read -ra parts <<<"${real#/}"
+		for part in "${parts[@]}"; do
+			cur="$cur/$part"
+			[ -e "$cur" ] && continue
+			mkdir -- "$cur"
+			chgrp -- "$SHARE_GROUP" "$cur"
+			if [ "$cur" = "$real" ]; then chmod 2775 -- "$cur"; else chmod 2750 -- "$cur"; fi
+		done
 	fi
 	echo "Pasta pronta: $real"
 	;;

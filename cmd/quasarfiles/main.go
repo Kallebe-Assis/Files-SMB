@@ -191,5 +191,42 @@ func setupDemo(dir string) (system.System, error) {
 			return nil, err
 		}
 	}
-	return system.NewFake(conf, []string{"/mnt/storage/projetos", "/mnt/storage/backups"}), nil
+	fsDir := filepath.Join(dir, "fs")
+	if _, err := os.Stat(fsDir); os.IsNotExist(err) {
+		if err := demoFiles(fsDir); err != nil {
+			return nil, err
+		}
+	}
+	return system.NewFake(conf, fsDir), nil
+}
+
+// demoFiles cria pastas e arquivos de exemplo para o navegador de arquivos do demo.
+func demoFiles(fsDir string) error {
+	files := map[string]int{
+		"mnt/storage/projetos/Proposta comercial.docx":        48_000,
+		"mnt/storage/projetos/Cronograma 2027.xlsx":           23_500,
+		"mnt/storage/projetos/obra-centro/planta-baixa.pdf":   2_400_000,
+		"mnt/storage/projetos/obra-centro/fotos/frente.jpg":   1_300_000,
+		"mnt/storage/projetos/obra-centro/fotos/fundos.jpg":   1_150_000,
+		"mnt/storage/projetos/obra-centro/memorial.txt":       6_200,
+		"mnt/storage/backups/mikrotik-borda-2026-12-20.rsc":   18_400,
+		"mnt/storage/backups/mikrotik-borda-2026-12-21.rsc":   18_450,
+		"mnt/storage/backups/switch-core/running-config.txt":  31_000,
+		"mnt/storage/backups/pve/vzdump-qemu-101.vma.zst.log": 4_100,
+	}
+	for name, size := range files {
+		p := filepath.Join(fsDir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			return err
+		}
+		line := []byte("Arquivo de exemplo do modo demonstração do QuasarFiles.\n")
+		data := make([]byte, 0, size)
+		for len(data) < size {
+			data = append(data, line...)
+		}
+		if err := os.WriteFile(p, data[:size], 0o644); err != nil {
+			return err
+		}
+	}
+	return nil
 }

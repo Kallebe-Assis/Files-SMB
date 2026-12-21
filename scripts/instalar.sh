@@ -51,12 +51,11 @@ titulo "Conferindo o pacote e as portas"
 confere_pacote "$PKG"
 precheck_porta "$PORTA" "painel web" quasarfiles
 precheck_porta 445 "Samba (SMB)" smbd
+checar_disco_dados
 
 # ---------------- 2. pacotes ----------------
 titulo "Pacotes do sistema"
 PACOTES=(samba sudo curl ca-certificates iproute2 procps util-linux)
-SAMBA_NOVO=0
-dpkg -s samba 2>/dev/null | grep -q "^Status: install ok installed" || SAMBA_NOVO=1
 FALTAM=()
 for p in "${PACOTES[@]}"; do dpkg -s "$p" 2>/dev/null | grep -q "^Status: install ok installed" || FALTAM+=("$p"); done
 if (( ${#FALTAM[@]} == 0 )); then
@@ -76,6 +75,7 @@ titulo "Usuário e pastas"
 getent group sambashare >/dev/null && ok "grupo sambashare já existe" || run_critico "grupo sambashare criado" groupadd --system sambashare
 if id quasarfiles >/dev/null 2>&1; then ok "usuário quasarfiles já existe"
 else run_critico "usuário de sistema quasarfiles criado (sem login)" useradd --system --home-dir "$DATA" --shell /usr/sbin/nologin quasarfiles; fi
+garantir_grupo_painel
 run_critico "pastas do programa" install -d -m 0755 -o root -g root "$APP" "$APP/bin"
 run_critico "pasta de dados" install -d -m 0750 -o quasarfiles -g quasarfiles "$DATA"
 run_critico "área de preparo do smb.conf" install -d -m 0700 -o quasarfiles -g quasarfiles "$DATA/staging"
@@ -91,12 +91,8 @@ if [[ ! -f "$SMB_BACKUPS/smb.conf.original" ]]; then
 else
   ok "cópia do smb.conf original já existe"
 fi
-# Samba recém-instalado: liga SMB3 como mínimo (num Samba que já estava em uso, só avisa na verificação)
-if [[ $SAMBA_NOVO -eq 1 ]] && ! grep -qiE '^\s*(server\s+)?min\s+protocol\s*=' "$SMBCONF"; then
-  awk 'BEGIN{d=0} {print} !d && tolower($0) ~ /^[ \t]*\[global\][ \t]*$/ {print "   server min protocol = SMB3"; d=1}' "$SMBCONF" > "$SMBCONF.qf" \
-    && testparm -s "$SMBCONF.qf" >/dev/null 2>&1 && mv "$SMBCONF.qf" "$SMBCONF" && ok "protocolo mínimo SMB3 ativado no Samba novo" \
-    || { rm -f "$SMBCONF.qf"; aviso "não consegui ativar SMB3 como mínimo (faça pelo painel depois)"; }
-fi
+# SMB3 como mínimo quando o smb.conf não define outro protocolo mínimo
+garantir_smb3
 run "smbd habilitado no boot" systemctl enable smbd
 if systemctl is-active --quiet smbd; then ok "smbd já está rodando"
 else run_critico "smbd iniciado" systemctl start smbd; fi

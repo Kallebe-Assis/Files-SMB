@@ -1,0 +1,3 @@
+{{define "share_stats"}}{{if .Err}}<span class="muted" title="{{.Err}}">indisponível</span>{{else}}{{with .Totals}}<span class="nowrap">{{if .Partial}}mais de {{end}}{{bytes .Bytes}}</span>
+<div class="sub">{{num .Files}} arquivo(s), {{num .Dirs}} pasta(s){{if .Denied}} · {{.Denied}} sem permissão{{end}}</div>
+<div class="sub">contado às {{.At.Local.Format "15:04"}}</div>{{end}}{{end}}{{end}}

@@ -108,6 +108,11 @@ reverter() {
   exit "$rc"
 }
 
+titulo "Ajustes do Samba e do disco"
+garantir_grupo_painel
+garantir_smb3
+checar_disco_dados
+
 # ---------------- troca ----------------
 titulo "Trocando os arquivos"
 trap 'erro "atualização interrompida no meio da troca"; reverter 130' INT

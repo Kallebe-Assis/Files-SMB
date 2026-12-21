@@ -242,8 +242,9 @@ func (s *Server) serviceAction(w http.ResponseWriter, r *http.Request, sess *aut
 
 type shareRow struct {
 	samba.Share
-	Health  string // ok | missing | notdir
-	NetPath string
+	Health     string // ok | missing | notdir | denied
+	SystemDisk bool   // a pasta está no disco do sistema (/), não num disco montado
+	NetPath    string
 }
 
 type sharesData struct {
@@ -262,12 +263,8 @@ func (s *Server) sharesPage(w http.ResponseWriter, r *http.Request, sess *auth.S
 	} else {
 		host := hostOnly(r.Host)
 		for _, sh := range samba.List(doc) {
-			row := shareRow{Share: sh, Health: "ok", NetPath: `\\` + host + `\` + sh.Name}
-			if exists, isDir := s.sys.PathExists(sh.Path); !exists {
-				row.Health = "missing"
-			} else if !isDir {
-				row.Health = "notdir"
-			}
+			st := s.sys.PathState(sh.Path)
+			row := shareRow{Share: sh, Health: st.State, SystemDisk: st.SystemDisk, NetPath: `\\` + host + `\` + sh.Name}
 			d.Rows = append(d.Rows, row)
 		}
 	}
@@ -388,10 +385,13 @@ func (s *Server) shareSave(w http.ResponseWriter, r *http.Request, _ *auth.Sessi
 	}
 
 	form.Errors = samba.Validate(sh, original, names, known, s.cfg.AllowedRoots)
-	exists, isDir := s.sys.PathExists(sh.Path)
+	state := s.sys.PathState(sh.Path).State
+	exists := state != system.PathMissing
 	if form.Errors["path"] == "" {
-		if exists && !isDir {
+		if state == system.PathNotDir {
 			form.Errors["path"] = "Esse caminho existe, mas não é uma pasta."
+		} else if state == system.PathDenied {
+			form.Errors["path"] = deniedMsg(sh.Path)
 		} else if !exists && !form.MakeDir {
 			form.Errors["path"] = "A pasta não existe. Marque “Criar diretório automaticamente”."
 		}

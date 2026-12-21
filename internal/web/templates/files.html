@@ -1,0 +1,44 @@
+{{define "content"}}{{$d := .Data}}
+<div class="page-head">
+  <div>
+    <h1>{{if $d.Share.Name}}{{$d.Share.Name}}{{else}}Arquivos{{end}}</h1>
+    <p class="muted">{{if $d.Share.Path}}<code>{{$d.Share.Path}}</code> · {{end}}Somente leitura: para alterar arquivos, use a pasta de rede.</p>
+  </div>
+  <div class="actions"><a class="btn" href="/shares">Voltar aos compartilhamentos</a></div>
+</div>
+
+{{if $d.Err}}<div class="alert error">{{$d.Err}}</div>
+{{else}}
+<nav class="crumbs" aria-label="Caminho">
+  <a href="/files?share={{$d.Share.Name}}">{{$d.Share.Name}}</a>
+  {{range $d.Crumbs}}<span class="sep">/</span><a href="/files?share={{$d.Share.Name}}&amp;path={{.Rel}}">{{.Name}}</a>{{end}}
+</nav>
+
+<section class="panel flush">
+  <table>
+    <thead><tr><th>Nome</th><th class="num">Tamanho</th><th>Modificado</th><th class="right">Ações</th></tr></thead>
+    <tbody>
+    {{if $d.HasUp}}
+      <tr><td colspan="4"><a href="/files?share={{$d.Share.Name}}{{if $d.Parent}}&amp;path={{$d.Parent}}{{end}}">.. (pasta acima)</a></td></tr>
+    {{end}}
+    {{range $d.Listing.Entries}}
+      <tr>
+        {{if .IsDir}}
+        <td><a class="strong" href="/files?share={{$d.Share.Name}}&amp;path={{.Rel}}">{{.Name}}/</a>{{if .Symlink}} <span class="sub">atalho</span>{{end}}</td>
+        <td class="num muted">pasta</td>
+        {{else}}
+        <td>{{.Name}}{{if .Symlink}} <span class="sub">atalho</span>{{end}}</td>
+        <td class="num">{{bytes .Size}}</td>
+        {{end}}
+        <td class="nowrap">{{data .Modified}}</td>
+        <td class="right">{{if not .IsDir}}<a class="btn small" href="/files/download?share={{$d.Share.Name}}&amp;path={{.Rel}}" download>Baixar</a>{{end}}</td>
+      </tr>
+    {{else}}
+      <tr><td colspan="4" class="muted">Pasta vazia.</td></tr>
+    {{end}}
+    </tbody>
+  </table>
+</section>
+<p class="hint">{{num $d.Listing.Dirs}} pasta(s) e {{num $d.Listing.Files}} arquivo(s) nesta pasta, somando {{bytes $d.Listing.Bytes}} (sem contar as subpastas).{{if $d.Listing.Truncated}} Mostrando só os primeiros 2.000 itens.{{end}}</p>
+{{end}}
+{{end}}

@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/Kallebe-Assis/QuasarFiles/internal/auth"
+	"github.com/Kallebe-Assis/QuasarFiles/internal/files"
 	"github.com/Kallebe-Assis/QuasarFiles/internal/smbconf"
 	"github.com/Kallebe-Assis/QuasarFiles/internal/system"
 )
@@ -42,6 +43,8 @@ type Server struct {
 	pages     map[string]*template.Template
 	partials  *template.Template
 	applyMu   sync.Mutex // uma alteração do smb.conf por vez
+	statsMu   sync.Mutex
+	stats     map[string]files.Totals // resumo por pasta de compartilhamento (cache curto)
 	htmxLocal bool
 }
 
@@ -52,7 +55,10 @@ const (
 )
 
 var funcs = template.FuncMap{
-	"join": strings.Join,
+	"join":  strings.Join,
+	"bytes": func(n int64) string { return human(uint64(max(n, 0))) },
+	"num":   milhar,
+	"data":  func(t time.Time) string { return t.Local().Format("02/01/2006 15:04") },
 	// estado traduz a saída do "systemctl is-active".
 	"estado": func(s string) string {
 		switch s {
@@ -79,8 +85,9 @@ func New(cfg Config, sys system.System) (*Server, error) {
 		sessions: auth.NewSessions(30*time.Minute, 12*time.Hour),
 		limiter:  auth.NewLimiter(5, time.Minute),
 		pages:    map[string]*template.Template{},
+		stats:    map[string]files.Totals{},
 	}
-	for _, p := range []string{"login", "setup", "dashboard", "shares", "users"} {
+	for _, p := range []string{"login", "setup", "dashboard", "shares", "users", "files"} {
 		t, err := template.New("").Funcs(funcs).ParseFS(assets, "templates/layout.html", "templates/"+p+".html")
 		if err != nil {
 			return nil, err
@@ -118,6 +125,9 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /shares/edit", s.auth(s.shareEdit))
 	mux.Handle("POST /shares/save", s.auth(s.shareSave))
 	mux.Handle("POST /shares/delete", s.auth(s.shareDelete))
+	mux.Handle("GET /shares/stats", s.auth(s.shareStats))
+	mux.Handle("GET /files", s.auth(s.filesPage))
+	mux.Handle("GET /files/download", s.auth(s.fileDownload))
 
 	mux.Handle("GET /users", s.auth(s.usersPage))
 	mux.Handle("GET /users/new", s.auth(s.userNew))

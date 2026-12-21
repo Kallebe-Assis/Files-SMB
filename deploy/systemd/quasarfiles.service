@@ -10,8 +10,9 @@ EnvironmentFile=/etc/quasarfiles/quasarfiles.env
 ExecStart=/opt/quasarfiles/bin/quasarfiles serve
 Restart=on-failure
 RestartSec=3
-PrivateTmp=yes
-# NoNewPrivileges e ProtectSystem ficam desligados de propósito: o sudo do
+# Sem PrivateTmp/ProtectSystem: o painel e o helper precisam ver os discos montados depois que o
+# serviço subiu (ponto de montagem adicionado no Proxmox com o container ligado).
+# NoNewPrivileges fica desligado de propósito: o sudo do
 # helper precisa de setuid e de gravar em /etc/samba e /etc/passwd.
 
 [Install]

@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -19,17 +20,13 @@ type Fake struct {
 
 	mu    sync.Mutex
 	users map[string]bool // nome -> bloqueado
-	dirs  map[string]bool
+	FSDir string          // pastas simuladas dos compartilhamentos
 	smbd  string
 }
 
-// NewFake cria a simulação com alguns usuários e pastas de exemplo.
-func NewFake(confPath string, dirs []string) *Fake {
-	f := &Fake{ConfPath: confPath, users: map[string]bool{"joao": false, "maria": false, "estagiario": true}, dirs: map[string]bool{}, smbd: "active"}
-	for _, d := range dirs {
-		f.dirs[d] = true
-	}
-	return f
+// NewFake cria a simulação com alguns usuários; os arquivos dos compartilhamentos ficam em fsDir.
+func NewFake(confPath, fsDir string) *Fake {
+	return &Fake{ConfPath: confPath, FSDir: fsDir, users: map[string]bool{"joao": false, "maria": false, "estagiario": true}, smbd: "active"}
 }
 
 func (f *Fake) ServiceStatus(context.Context) ServiceState {
@@ -129,16 +126,17 @@ func (f *Fake) DeleteUser(_ context.Context, name string) error {
 }
 
 func (f *Fake) MakeDir(_ context.Context, path string) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.dirs[path] = true
-	return nil
+	return os.MkdirAll(f.FSRoot(path), 0o755)
 }
 
-func (f *Fake) PathExists(path string) (bool, bool) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.dirs[path], f.dirs[path]
+func (f *Fake) PathState(path string) PathInfo {
+	st, err := os.Stat(f.FSRoot(path))
+	return PathInfo{State: statePath(st, err)}
+}
+
+// FSRoot: no demo, /mnt/storage/x vira demo-data/fs/mnt/storage/x.
+func (f *Fake) FSRoot(path string) string {
+	return filepath.Join(f.FSDir, filepath.FromSlash(strings.TrimPrefix(path, "/")))
 }
 
 func (f *Fake) DiskUsage(path string) (uint64, uint64, error) {

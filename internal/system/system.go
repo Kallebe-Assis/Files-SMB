@@ -4,6 +4,8 @@ package system
 
 import (
 	"context"
+	"errors"
+	"io/fs"
 	"strings"
 )
 
@@ -32,7 +34,11 @@ type System interface {
 	SetUserEnabled(ctx context.Context, name string, enabled bool) error
 	DeleteUser(ctx context.Context, name string) error
 	MakeDir(ctx context.Context, path string) error
-	PathExists(path string) (exists, isDir bool)
+	// PathState diz se a pasta do compartilhamento existe e se o painel consegue lê-la.
+	PathState(path string) PathInfo
+	// FSRoot é a pasta real no disco que corresponde ao caminho do compartilhamento
+	// (no modo demonstração aponta para demo-data/fs).
+	FSRoot(path string) string
 	DiskUsage(path string) (total, free uint64, err error)
 }
 
@@ -69,3 +75,34 @@ func ParsePdbedit(out string) []User {
 	}
 	return users
 }
+
+// Estados de uma pasta de compartilhamento.
+const (
+	PathOK      = "ok"
+	PathMissing = "missing"
+	PathNotDir  = "notdir"
+	PathDenied  = "denied"
+)
+
+// PathInfo descreve a pasta de um compartilhamento.
+type PathInfo struct {
+	State string
+	// SystemDisk: a pasta está no mesmo disco do sistema (/), não num disco montado.
+	SystemDisk bool
+}
+
+// statePath traduz o resultado de os.Stat; usado pelas implementações Real e Fake.
+func statePath(st interface{ IsDir() bool }, err error) string {
+	switch {
+	case err == nil && st.IsDir():
+		return PathOK
+	case err == nil:
+		return PathNotDir
+	case isPermission(err):
+		return PathDenied
+	default:
+		return PathMissing
+	}
+}
+
+func isPermission(err error) bool { return errors.Is(err, fs.ErrPermission) }

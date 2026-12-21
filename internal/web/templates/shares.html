@@ -14,21 +14,25 @@
 <section class="panel flush">
 {{if $d.Rows}}
 <table>
-  <thead><tr><th>Nome</th><th>Caminho no disco</th><th>Pasta</th><th>Acesso</th><th>Status</th><th class="right">Ações</th></tr></thead>
+  <thead><tr><th>Nome</th><th>Pasta no disco</th><th>Conteúdo</th><th>Acesso</th><th>Status</th><th class="right">Ações</th></tr></thead>
   <tbody>
   {{range $d.Rows}}
   <tr>
     <td>
-      <strong>{{.Name}}</strong>
+      {{if eq .Health "ok"}}<a class="strong" href="/files?share={{.Name}}">{{.Name}}</a>{{else}}<strong>{{.Name}}</strong>{{end}}
       {{with .Comment}}<div class="sub">{{.}}</div>{{end}}
       <div class="netpath"><code>{{.NetPath}}</code><button type="button" class="link-btn" data-copy="{{.NetPath}}" title="Copiar caminho de rede">copiar</button></div>
     </td>
-    <td class="mono">{{.Path}}</td>
     <td>
-      {{if eq .Health "ok"}}<span class="st">OK</span>
+      <span class="mono">{{.Path}}</span>
+      <div class="sub">
+      {{if eq .Health "ok"}}{{if .SystemDisk}}<span class="st warn" title="A pasta está no disco do sistema do container, não num disco montado.">No disco do sistema</span>{{else}}OK{{end}}
       {{else if eq .Health "missing"}}<span class="st warn">Pasta inexistente</span>
+      {{else if eq .Health "denied"}}<span class="st bad" title="O painel (grupo sambashare) não consegue entrar nesta pasta ou numa pasta acima dela.">Sem permissão de acesso</span>
       {{else}}<span class="st bad">Não é pasta</span>{{end}}
+      </div>
     </td>
+    <td>{{if eq .Health "ok"}}<div hx-get="/shares/stats?name={{.Name}}" hx-trigger="load" hx-swap="innerHTML"><span class="muted">calculando…</span></div>{{else}}<span class="muted">—</span>{{end}}</td>
     <td>
       {{if .ReadOnly}}Somente leitura{{else}}Leitura e escrita{{end}}
       <div class="sub">{{if .GuestOK}}Público (convidado){{else if .ValidUsers}}{{join .ValidUsers ", "}}{{else}}Todos os usuários do Samba{{end}}</div>
@@ -39,6 +43,7 @@
       {{else}}<span class="st">Ativo</span>{{end}}
     </td>
     <td class="right row-actions">
+      {{if eq .Health "ok"}}<a class="btn small" href="/files?share={{.Name}}">Arquivos</a>{{end}}
       <button class="btn small" hx-get="/shares/edit?name={{.Name}}" hx-target="#modal">Editar</button>
       <form hx-post="/shares/delete" hx-confirm="Excluir o compartilhamento “{{.Name}}”? A pasta e os arquivos no disco NÃO são apagados.">
         <input type="hidden" name="name" value="{{.Name}}">

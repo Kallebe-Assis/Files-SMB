@@ -7,7 +7,8 @@ Instalado, atualizado e removido pela **Central NQ**, seguindo o contrato (`Samb
 ## O painel (Fase 1)
 
 - **Visão geral:** status do `smbd`/`nmbd`, iniciar/parar/reiniciar/recarregar, contagem de shares e usuários, protocolo mínimo e uso de disco por pasta.
-- **Compartilhamentos:** listar, criar, editar e excluir. Tem diagnóstico da pasta, cópia do caminho `\\host\share` e criação automática do diretório.
+- **Compartilhamentos:** listar, criar, editar e excluir. Mostra o estado da pasta (OK, inexistente, sem permissão, no disco do sistema), o tamanho e a quantidade de arquivos de cada compartilhamento (contagem com cache de 30 s), copia o caminho `\\host\share` e cria o diretório automaticamente.
+- **Arquivos:** navegar pelas pastas de cada compartilhamento (nome, tamanho, data) e baixar arquivos. Somente leitura; o acesso usa `os.Root`, que não deixa sair da pasta do compartilhamento, e cada download fica registrado no `journalctl -u quasarfiles`.
 - **Usuários:** criar (conta Linux sem shell + Samba), trocar a senha, bloquear/desbloquear e remover. Um usuário que ainda está em algum compartilhamento não pode ser removido.
 - **Validar e salvar:** toda alteração é gravada num arquivo temporário e validada com `testparm -s`. Depois o `smb.conf` atual vai para `/etc/samba/backups/` (ficam os 10 mais recentes), o novo é instalado e o `smbcontrol all reload-config` é executado, sem derrubar sessões.
 - **1º acesso:** a primeira tela cria o administrador do painel e depois some. Para recuperar o acesso, rode no servidor:

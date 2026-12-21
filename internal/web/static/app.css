@@ -186,3 +186,11 @@ input[type=checkbox], input[type=radio] { accent-color: var(--accent); margin: 0
 }
 .section-title { margin: 1.5rem 0 .5rem; }
 .panel.flush > p { padding: 1rem 1.2rem; margin: 0; }
+
+/* Navegador de arquivos */
+.strong { font-weight: 600; }
+.nowrap { white-space: nowrap; }
+a.btn { text-decoration: none; }
+.crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; margin: 0 0 .6rem; font-size: .92rem; }
+.crumbs .sep { color: var(--muted); }
+.crumbs a:last-child { color: var(--text); font-weight: 600; }
