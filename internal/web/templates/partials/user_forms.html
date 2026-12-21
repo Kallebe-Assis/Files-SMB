@@ -1,0 +1,56 @@
+{{define "user_form"}}
+<div class="modal-backdrop">
+<div class="modal narrow" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+<form hx-post="/users/new" hx-target="#modal" hx-disabled-elt="find button[type=submit]" autocomplete="off">
+  <header class="modal-head">
+    <h2 id="modal-title">Novo usuário</h2>
+    <button type="button" class="btn ghost small" data-modal-close>Fechar</button>
+  </header>
+  <div class="modal-body">
+    {{with .Output}}<div class="alert error"><pre>{{.}}</pre></div>{{end}}
+    <label class="field">Nome de usuário
+      <input name="name" value="{{.Name}}" required maxlength="32" autocomplete="off" autofocus placeholder="joao">
+      {{with index .Errors "name"}}<span class="err">{{.}}</span>{{else}}<span class="hint">Cria a conta no Linux sem shell (nologin) e no Samba.</span>{{end}}
+    </label>
+    {{template "password_field" .}}
+  </div>
+  <footer class="modal-foot">
+    <button type="button" class="btn ghost" data-modal-close>Cancelar</button>
+    <button type="submit" class="btn primary"><span class="spinner htmx-indicator" aria-hidden="true"></span>Criar usuário</button>
+  </footer>
+</form>
+</div>
+</div>
+{{end}}
+
+{{define "user_password"}}
+<div class="modal-backdrop">
+<div class="modal narrow" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+<form hx-post="/users/password" hx-target="#modal" hx-disabled-elt="find button[type=submit]" autocomplete="off">
+  <header class="modal-head">
+    <h2 id="modal-title">Alterar senha de “{{.Name}}”</h2>
+    <button type="button" class="btn ghost small" data-modal-close>Fechar</button>
+  </header>
+  <div class="modal-body">
+    {{with .Output}}<div class="alert error"><pre>{{.}}</pre></div>{{end}}
+    <input type="hidden" name="name" value="{{.Name}}">
+    {{template "password_field" .}}
+  </div>
+  <footer class="modal-foot">
+    <button type="button" class="btn ghost" data-modal-close>Cancelar</button>
+    <button type="submit" class="btn primary"><span class="spinner htmx-indicator" aria-hidden="true"></span>Salvar senha</button>
+  </footer>
+</form>
+</div>
+</div>
+{{end}}
+
+{{define "password_field"}}
+<label class="field">Senha
+  <span class="input-group">
+    <input id="pw-input" name="password" type="password" required minlength="8" maxlength="128" autocomplete="new-password">
+    <button type="button" class="btn ghost small" data-toggle-password="pw-input">Mostrar</button>
+  </span>
+  {{with index .Errors "password"}}<span class="err">{{.}}</span>{{else}}<span class="hint">Mínimo de 8 caracteres.</span>{{end}}
+</label>
+{{end}}

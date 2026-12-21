@@ -1,0 +1,18 @@
+{{define "content"}}
+<form class="card login" method="post" action="/setup" autocomplete="off">
+  <div class="brand big">QuasarFiles</div>
+  <p><strong>Primeiro acesso.</strong> <span class="muted">Crie o administrador do painel. Esta tela só aparece uma vez.</span></p>
+  {{with .Data.Error}}<div class="alert error" role="alert">{{.}}</div>{{end}}
+  <label class="field">Usuário
+    <input name="user" value="{{.Data.User}}" required minlength="3" maxlength="32" autocomplete="username" autofocus>
+  </label>
+  <label class="field">Senha
+    <input name="password" type="password" required minlength="8" maxlength="128" autocomplete="new-password">
+  </label>
+  <label class="field">Repita a senha
+    <input name="password2" type="password" required minlength="8" maxlength="128" autocomplete="new-password">
+  </label>
+  <button class="btn primary block" type="submit">Criar administrador</button>
+  <p class="hint">Esqueceu a senha depois? No servidor: <code>runuser -u quasarfiles -- quasarfiles set-admin -user admin</code></p>
+</form>
+{{end}}

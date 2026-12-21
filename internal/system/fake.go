@@ -1,0 +1,149 @@
+package system
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"os"
+	"sort"
+	"strings"
+	"sync"
+
+	"github.com/Kallebe-Assis/QuasarFiles/internal/smbconf"
+)
+
+// Fake simula o servidor para o modo demonstração (roda até no Windows).
+// O smb.conf é um arquivo local; usuários, pastas e serviço ficam em memória.
+type Fake struct {
+	ConfPath string
+
+	mu    sync.Mutex
+	users map[string]bool // nome -> bloqueado
+	dirs  map[string]bool
+	smbd  string
+}
+
+// NewFake cria a simulação com alguns usuários e pastas de exemplo.
+func NewFake(confPath string, dirs []string) *Fake {
+	f := &Fake{ConfPath: confPath, users: map[string]bool{"joao": false, "maria": false, "estagiario": true}, dirs: map[string]bool{}, smbd: "active"}
+	for _, d := range dirs {
+		f.dirs[d] = true
+	}
+	return f
+}
+
+func (f *Fake) ServiceStatus(context.Context) ServiceState {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return ServiceState{Smbd: f.smbd, Nmbd: "inactive"}
+}
+
+func (f *Fake) ServiceAction(_ context.Context, action string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	switch action {
+	case "start", "restart", "reload":
+		f.smbd = "active"
+	case "stop":
+		f.smbd = "inactive"
+	default:
+		return fmt.Errorf("ação inválida: %s", action)
+	}
+	return nil
+}
+
+func (f *Fake) ReadConfig(context.Context) ([]byte, error) { return os.ReadFile(f.ConfPath) }
+
+// ValidateConfig imita o testparm: confere se cada compartilhamento tem path.
+func (f *Fake) ValidateConfig(_ context.Context, content []byte) (string, error) {
+	d, err := smbconf.Parse(bytes.NewReader(content))
+	if err != nil {
+		return "", err
+	}
+	for _, s := range d.Sections() {
+		switch strings.ToLower(s.Name()) {
+		case "global", "homes", "printers", "print$":
+			continue
+		}
+		if _, ok := s.Get("path", "directory"); !ok {
+			msg := fmt.Sprintf("testparm (demo): o compartilhamento [%s] não tem path", s.Name())
+			return msg, &CommandError{Output: msg}
+		}
+	}
+	return "Load smb config files from smb.conf.new\nLoaded services file OK. (demo)", nil
+}
+
+func (f *Fake) ApplyConfig(ctx context.Context, content []byte) (string, error) {
+	out, err := f.ValidateConfig(ctx, content)
+	if err != nil {
+		return out, err
+	}
+	if old, err := os.ReadFile(f.ConfPath); err == nil {
+		_ = os.WriteFile(f.ConfPath+".bak", old, 0o644)
+	}
+	return out, os.WriteFile(f.ConfPath, content, 0o644)
+}
+
+func (f *Fake) ListUsers(context.Context) ([]User, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []User
+	for n, d := range f.users {
+		out = append(out, User{Name: n, Disabled: d})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out, nil
+}
+
+func (f *Fake) AddUser(_ context.Context, name, _ string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if _, ok := f.users[name]; ok {
+		return &CommandError{Output: "usuário já existe"}
+	}
+	f.users[name] = false
+	return nil
+}
+
+func (f *Fake) SetPassword(_ context.Context, name, _ string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if _, ok := f.users[name]; !ok {
+		return &CommandError{Output: "usuário não encontrado"}
+	}
+	return nil
+}
+
+func (f *Fake) SetUserEnabled(_ context.Context, name string, enabled bool) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.users[name] = !enabled
+	return nil
+}
+
+func (f *Fake) DeleteUser(_ context.Context, name string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	delete(f.users, name)
+	return nil
+}
+
+func (f *Fake) MakeDir(_ context.Context, path string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.dirs[path] = true
+	return nil
+}
+
+func (f *Fake) PathExists(path string) (bool, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.dirs[path], f.dirs[path]
+}
+
+func (f *Fake) DiskUsage(path string) (uint64, uint64, error) {
+	const tb = 1 << 40
+	total := uint64(2 * tb)
+	free := total - uint64(len(path)%7+3)*total/12
+	return total, free, nil
+}

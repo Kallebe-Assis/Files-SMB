@@ -1,0 +1,4 @@
+# /etc/sudoers.d/quasarfiles — o painel só pode rodar o helper como root.
+# O helper valida cada ação e argumento (ver /opt/quasarfiles/bin/qf-helper).
+Defaults:quasarfiles !requiretty
+quasarfiles ALL=(root) NOPASSWD: /opt/quasarfiles/bin/qf-helper

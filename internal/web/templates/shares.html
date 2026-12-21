@@ -1,0 +1,60 @@
+{{define "content"}}{{$d := .Data}}
+<div class="page-head">
+  <div>
+    <h1>Compartilhamentos</h1>
+    <p class="muted">Pastas publicadas na rede. Toda alteração passa pelo <code>testparm</code> antes de ir para o smb.conf.</p>
+  </div>
+  <div class="actions">
+    <button class="btn primary" hx-get="/shares/new" hx-target="#modal">Novo compartilhamento</button>
+  </div>
+</div>
+
+{{with $d.Err}}<div class="alert error">Não foi possível ler o smb.conf: {{.}}</div>{{end}}
+
+<section class="panel flush">
+{{if $d.Rows}}
+<table>
+  <thead><tr><th>Nome</th><th>Caminho no disco</th><th>Pasta</th><th>Acesso</th><th>Status</th><th class="right">Ações</th></tr></thead>
+  <tbody>
+  {{range $d.Rows}}
+  <tr>
+    <td>
+      <strong>{{.Name}}</strong>
+      {{with .Comment}}<div class="sub">{{.}}</div>{{end}}
+      <div class="netpath"><code>{{.NetPath}}</code><button type="button" class="link-btn" data-copy="{{.NetPath}}" title="Copiar caminho de rede">copiar</button></div>
+    </td>
+    <td class="mono">{{.Path}}</td>
+    <td>
+      {{if eq .Health "ok"}}<span class="st">OK</span>
+      {{else if eq .Health "missing"}}<span class="st warn">Pasta inexistente</span>
+      {{else}}<span class="st bad">Não é pasta</span>{{end}}
+    </td>
+    <td>
+      {{if .ReadOnly}}Somente leitura{{else}}Leitura e escrita{{end}}
+      <div class="sub">{{if .GuestOK}}Público (convidado){{else if .ValidUsers}}{{join .ValidUsers ", "}}{{else}}Todos os usuários do Samba{{end}}</div>
+    </td>
+    <td>
+      {{if not .Available}}<span class="st off">Desativado</span>
+      {{else if not .Browseable}}<span class="st off">Oculto</span>
+      {{else}}<span class="st">Ativo</span>{{end}}
+    </td>
+    <td class="right row-actions">
+      <button class="btn small" hx-get="/shares/edit?name={{.Name}}" hx-target="#modal">Editar</button>
+      <form hx-post="/shares/delete" hx-confirm="Excluir o compartilhamento “{{.Name}}”? A pasta e os arquivos no disco NÃO são apagados.">
+        <input type="hidden" name="name" value="{{.Name}}">
+        <button class="btn small danger" type="submit">Excluir</button>
+      </form>
+    </td>
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+{{else if not $d.Err}}
+<div class="empty">
+  <p>Nenhum compartilhamento ainda.</p>
+  <button class="btn primary" hx-get="/shares/new" hx-target="#modal">Criar o primeiro</button>
+</div>
+{{end}}
+</section>
+<p class="hint">Pastas permitidas: <code>{{$d.Roots}}</code></p>
+{{end}}

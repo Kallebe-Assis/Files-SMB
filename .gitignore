@@ -1,0 +1,32 @@
+# Pacotes gerados por scripts/build-release.sh (vão para a Release do GitHub, não para o repositório)
+release/
+
+# Dados do modo demonstração (go run ./cmd/quasarfiles -demo)
+demo-data/
+
+# Binários compilados à mão
+/quasarfiles
+/quasarfiles.exe
+*.exe
+*.test
+*.out
+
+# Segredos e configuração local
+.env
+*.env
+!deploy/**/*.env.example
+*.pem
+*.key
+
+# Registros e temporários
+*.log
+*.tmp
+notas.txt
+
+# Editores e sistema
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+desktop.ini

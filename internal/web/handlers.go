@@ -1,0 +1,630 @@
+package web
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"regexp"
+	"sort"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/Kallebe-Assis/QuasarFiles/internal/auth"
+	"github.com/Kallebe-Assis/QuasarFiles/internal/buildinfo"
+	"github.com/Kallebe-Assis/QuasarFiles/internal/samba"
+	"github.com/Kallebe-Assis/QuasarFiles/internal/system"
+)
+
+// ---------- Login ----------
+
+// ---------- Saúde (usada pelos scripts de instalação/atualização) ----------
+
+func (s *Server) health(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := ctxFor(r)
+	defer cancel()
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]any{
+		"ok":               true,
+		"version":          buildinfo.Version,
+		"commit":           buildinfo.Commit,
+		"smbd":             s.sys.ServiceStatus(ctx).Smbd,
+		"admin_configured": auth.AdminExists(s.cfg.AdminFile),
+	})
+}
+
+// ---------- Primeiro acesso: criação do administrador ----------
+
+var reAdminUser = regexp.MustCompile(`^[A-Za-z0-9._-]{3,32}$`)
+
+func (s *Server) setupPage(w http.ResponseWriter, r *http.Request) {
+	if auth.AdminExists(s.cfg.AdminFile) {
+		http.Redirect(w, r, "/login", http.StatusSeeOther)
+		return
+	}
+	s.render(w, r, "setup", s.page(nil, "Primeiro acesso", "", map[string]string{"User": "admin"}))
+}
+
+func (s *Server) setupSubmit(w http.ResponseWriter, r *http.Request) {
+	if !sameOrigin(r) {
+		http.Error(w, "Origem inválida.", http.StatusForbidden)
+		return
+	}
+	user := strings.TrimSpace(r.PostFormValue("user"))
+	pw, pw2 := r.PostFormValue("password"), r.PostFormValue("password2")
+	fail := func(msg string) {
+		s.render(w, r, "setup", s.page(nil, "Primeiro acesso", "", map[string]string{"Error": msg, "User": user}))
+	}
+	switch {
+	case !reAdminUser.MatchString(user):
+		fail("Usuário: 3 a 32 caracteres (letras, números, ponto, hífen ou sublinhado).")
+		return
+	case pw != pw2:
+		fail("As senhas não conferem.")
+		return
+	}
+	if msg := validPassword(pw); msg != "" {
+		fail(msg)
+		return
+	}
+	if err := auth.CreateAdminOnce(s.cfg.AdminFile, user, pw); err != nil {
+		if errors.Is(err, auth.ErrAdminExists) {
+			http.Redirect(w, r, "/login", http.StatusSeeOther)
+			return
+		}
+		fail("Não foi possível gravar o administrador: " + err.Error())
+		return
+	}
+	sess := s.sessions.Create(user)
+	http.SetCookie(w, &http.Cookie{
+		Name: cookieSession, Value: sess.ID, Path: "/", HttpOnly: true,
+		SameSite: http.SameSiteStrictMode, Secure: s.cfg.SecureCookies,
+	})
+	s.setFlash(w, "ok", "Administrador “"+user+"” criado. Bem-vindo ao QuasarFiles!")
+	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
+func (s *Server) loginPage(w http.ResponseWriter, r *http.Request) {
+	if !auth.AdminExists(s.cfg.AdminFile) {
+		http.Redirect(w, r, "/setup", http.StatusSeeOther)
+		return
+	}
+	if c, err := r.Cookie(cookieSession); err == nil && s.sessions.Get(c.Value) != nil {
+		http.Redirect(w, r, "/", http.StatusSeeOther)
+		return
+	}
+	s.render(w, r, "login", s.page(nil, "Entrar", "", map[string]string{}))
+}
+
+func (s *Server) loginSubmit(w http.ResponseWriter, r *http.Request) {
+	ip := clientIP(r)
+	fail := func(msg string) {
+		s.render(w, r, "login", s.page(nil, "Entrar", "", map[string]string{"Error": msg, "User": r.PostFormValue("user")}))
+	}
+	if !sameOrigin(r) {
+		http.Error(w, "Origem inválida.", http.StatusForbidden)
+		return
+	}
+	if blocked, left := s.limiter.Blocked(ip); blocked {
+		fail(fmt.Sprintf("Muitas tentativas. Aguarde %d segundos.", int(left.Seconds())+1))
+		return
+	}
+	user, pw := strings.TrimSpace(r.PostFormValue("user")), r.PostFormValue("password")
+	admin, err := auth.LoadAdmin(s.cfg.AdminFile)
+	if err != nil {
+		http.Redirect(w, r, "/setup", http.StatusSeeOther)
+		return
+	}
+	okPass := auth.VerifyPassword(pw, admin.Hash) // sempre roda, para não vazar tempo
+	if !okPass || user != admin.User {
+		s.limiter.Fail(ip)
+		time.Sleep(300 * time.Millisecond)
+		fail("Usuário ou senha incorretos.")
+		return
+	}
+	s.limiter.Reset(ip)
+	sess := s.sessions.Create(admin.User)
+	http.SetCookie(w, &http.Cookie{
+		Name: cookieSession, Value: sess.ID, Path: "/", HttpOnly: true,
+		SameSite: http.SameSiteStrictMode, Secure: s.cfg.SecureCookies,
+	})
+	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
+func (s *Server) logout(w http.ResponseWriter, r *http.Request, sess *auth.Session) {
+	s.sessions.Delete(sess.ID)
+	http.SetCookie(w, &http.Cookie{Name: cookieSession, Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: s.cfg.SecureCookies})
+	s.redirect(w, r, "/login")
+}
+
+// ---------- Visão geral ----------
+
+type diskRow struct {
+	Path              string
+	Shares            []string
+	Total, Used, Free string
+	Pct               int
+	Err               string
+}
+
+type dashData struct {
+	Service       system.ServiceState
+	Protocol      string
+	SharesCount   int
+	UsersCount    int
+	UsersDisabled int
+	Disks         []diskRow
+	ConfErr       string
+	UsersErr      string
+}
+
+func human(b uint64) string {
+	const unit = 1024
+	if b < unit {
+		return fmt.Sprintf("%d B", b)
+	}
+	div, exp := uint64(unit), 0
+	for n := b / unit; n >= unit; n /= unit {
+		div *= unit
+		exp++
+	}
+	return fmt.Sprintf("%.1f %cB", float64(b)/float64(div), "KMGTPE"[exp])
+}
+
+func (s *Server) dashboard(w http.ResponseWriter, r *http.Request, sess *auth.Session) {
+	ctx, cancel := ctxFor(r)
+	defer cancel()
+	d := dashData{Service: s.sys.ServiceStatus(ctx), Protocol: "—"}
+
+	if doc, err := s.loadConf(ctx); err != nil {
+		d.ConfErr = err.Error()
+	} else {
+		d.Protocol = samba.MinProtocol(doc)
+		shares := samba.List(doc)
+		d.SharesCount = len(shares)
+		byPath := map[string][]string{}
+		var paths []string
+		for _, sh := range shares {
+			if sh.Path == "" {
+				continue
+			}
+			if _, ok := byPath[sh.Path]; !ok {
+				paths = append(paths, sh.Path)
+			}
+			byPath[sh.Path] = append(byPath[sh.Path], sh.Name)
+		}
+		sort.Strings(paths)
+		for _, p := range paths {
+			row := diskRow{Path: p, Shares: byPath[p]}
+			if total, free, err := s.sys.DiskUsage(p); err != nil {
+				row.Err = err.Error()
+			} else if total > 0 {
+				used := total - free
+				row.Total, row.Used, row.Free = human(total), human(used), human(free)
+				row.Pct = int(used * 100 / total)
+			}
+			d.Disks = append(d.Disks, row)
+		}
+	}
+
+	if users, err := s.sys.ListUsers(ctx); err != nil {
+		d.UsersErr = err.Error()
+	} else {
+		d.UsersCount = len(users)
+		for _, u := range users {
+			if u.Disabled {
+				d.UsersDisabled++
+			}
+		}
+	}
+	s.render(w, r, "dashboard", s.page(sess, "Visão geral", "dashboard", d))
+}
+
+func (s *Server) serviceAction(w http.ResponseWriter, r *http.Request, sess *auth.Session) {
+	ctx, cancel := ctxFor(r)
+	defer cancel()
+	action := r.PathValue("action")
+	labels := map[string]string{"start": "iniciado", "stop": "parado", "restart": "reiniciado", "reload": "recarregado"}
+	if labels[action] == "" {
+		http.Error(w, "Ação inválida.", http.StatusBadRequest)
+		return
+	}
+	if err := s.sys.ServiceAction(ctx, action); err != nil {
+		s.setFlash(w, "error", "Falha ao executar: "+err.Error())
+	} else {
+		s.setFlash(w, "ok", "Serviço "+labels[action]+".")
+	}
+	s.redirect(w, r, "/")
+}
+
+// ---------- Compartilhamentos ----------
+
+type shareRow struct {
+	samba.Share
+	Health  string // ok | missing | notdir
+	NetPath string
+}
+
+type sharesData struct {
+	Rows  []shareRow
+	Err   string
+	Roots string
+}
+
+func (s *Server) sharesPage(w http.ResponseWriter, r *http.Request, sess *auth.Session) {
+	ctx, cancel := ctxFor(r)
+	defer cancel()
+	d := sharesData{Roots: strings.Join(s.cfg.AllowedRoots, " ")}
+	doc, err := s.loadConf(ctx)
+	if err != nil {
+		d.Err = err.Error()
+	} else {
+		host := hostOnly(r.Host)
+		for _, sh := range samba.List(doc) {
+			row := shareRow{Share: sh, Health: "ok", NetPath: `\\` + host + `\` + sh.Name}
+			if exists, isDir := s.sys.PathExists(sh.Path); !exists {
+				row.Health = "missing"
+			} else if !isDir {
+				row.Health = "notdir"
+			}
+			d.Rows = append(d.Rows, row)
+		}
+	}
+	s.render(w, r, "shares", s.page(sess, "Compartilhamentos", "shares", d))
+}
+
+type shareForm struct {
+	Share       samba.Share
+	Original    string
+	IsNew       bool
+	MakeDir     bool
+	Users       []string
+	UsersErr    string
+	Selected    map[string]bool
+	Errors      samba.FieldErrors
+	ApplyOutput string
+	Roots       string
+}
+
+func (s *Server) newShareForm(r *http.Request, sh samba.Share, original string) shareForm {
+	ctx, cancel := ctxFor(r)
+	defer cancel()
+	f := shareForm{Share: sh, Original: original, IsNew: original == "", Selected: map[string]bool{},
+		Errors: samba.FieldErrors{}, Roots: strings.Join(s.cfg.AllowedRoots, " ")}
+	users, err := s.sys.ListUsers(ctx)
+	if err != nil {
+		f.UsersErr = err.Error()
+	}
+	for _, u := range users {
+		f.Users = append(f.Users, u.Name)
+	}
+	for _, u := range sh.ValidUsers {
+		f.Selected[u] = true
+	}
+	return f
+}
+
+func (s *Server) shareNew(w http.ResponseWriter, r *http.Request, _ *auth.Session) {
+	f := s.newShareForm(r, samba.NewShare(), "")
+	f.MakeDir = true
+	s.renderPartial(w, "share_form", f)
+}
+
+func (s *Server) shareEdit(w http.ResponseWriter, r *http.Request, _ *auth.Session) {
+	ctx, cancel := ctxFor(r)
+	defer cancel()
+	doc, err := s.loadConf(ctx)
+	if err != nil {
+		s.setFlash(w, "error", "Não foi possível ler o smb.conf: "+err.Error())
+		s.redirect(w, r, "/shares")
+		return
+	}
+	sec := doc.Section(r.URL.Query().Get("name"))
+	if sec == nil || samba.IsReserved(sec.Name()) {
+		s.setFlash(w, "error", "Compartilhamento não encontrado.")
+		s.redirect(w, r, "/shares")
+		return
+	}
+	s.renderPartial(w, "share_form", s.newShareForm(r, samba.FromSection(sec), sec.Name()))
+}
+
+func parseShareForm(r *http.Request) samba.Share {
+	v := func(k string) string { return strings.TrimSpace(r.PostFormValue(k)) }
+	return samba.Share{
+		Name:       v("name"),
+		Path:       v("path"),
+		Comment:    v("comment"),
+		Available:  r.PostFormValue("available") == "on",
+		Browseable: r.PostFormValue("browseable") == "on",
+		ReadOnly:   r.PostFormValue("access") == "ro",
+		GuestOK:    r.PostFormValue("guest") == "on",
+		ValidUsers: r.PostForm["users"],
+		ForceUser:  v("force_user"),
+		ForceGroup: v("force_group"),
+		CreateMask: v("create_mask"),
+		DirMask:    v("dir_mask"),
+	}
+}
+
+func (s *Server) shareSave(w http.ResponseWriter, r *http.Request, _ *auth.Session) {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "Formulário inválido.", http.StatusBadRequest)
+		return
+	}
+	sh := parseShareForm(r)
+	original := r.PostFormValue("original")
+	if sh.GuestOK {
+		sh.ValidUsers = nil
+	}
+
+	s.applyMu.Lock()
+	defer s.applyMu.Unlock()
+	ctx, cancel := ctxFor(r)
+	defer cancel()
+
+	form := s.newShareForm(r, sh, original)
+	form.MakeDir = r.PostFormValue("mkdir") == "on"
+	show := func() { s.renderPartial(w, "share_form", form) }
+
+	doc, err := s.loadConf(ctx)
+	if err != nil {
+		form.ApplyOutput = "Não foi possível ler o smb.conf: " + err.Error()
+		show()
+		return
+	}
+	known := map[string]bool{}
+	for _, u := range form.Users {
+		known[u] = true
+	}
+	var names []string
+	for _, x := range samba.List(doc) {
+		names = append(names, x.Name)
+	}
+	if original != "" && doc.Section(original) == nil {
+		form.ApplyOutput = "O compartilhamento original não existe mais no smb.conf. Feche e recarregue a página."
+		show()
+		return
+	}
+
+	form.Errors = samba.Validate(sh, original, names, known, s.cfg.AllowedRoots)
+	exists, isDir := s.sys.PathExists(sh.Path)
+	if form.Errors["path"] == "" {
+		if exists && !isDir {
+			form.Errors["path"] = "Esse caminho existe, mas não é uma pasta."
+		} else if !exists && !form.MakeDir {
+			form.Errors["path"] = "A pasta não existe. Marque “Criar diretório automaticamente”."
+		}
+	}
+	if len(form.Errors) > 0 {
+		show()
+		return
+	}
+
+	if !exists {
+		if err := s.sys.MakeDir(ctx, sh.Path); err != nil {
+			form.ApplyOutput = "Não foi possível criar a pasta: " + err.Error()
+			show()
+			return
+		}
+	}
+
+	sec := doc.Section(original)
+	if original == "" {
+		sec = doc.AddSection(sh.Name)
+	} else if sec.Name() != sh.Name {
+		sec.Rename(sh.Name)
+	}
+	sh.ApplyTo(sec)
+	if sh.GuestOK {
+		g := doc.EnsureFirst("global")
+		if _, ok := g.Get("map to guest"); !ok {
+			g.Set("map to guest", "bad user")
+		}
+	}
+
+	if out, err := s.sys.ApplyConfig(ctx, []byte(doc.String())); err != nil {
+		form.ApplyOutput = strings.TrimSpace(out + "\n" + errText(err))
+		if out == errText(err) {
+			form.ApplyOutput = out
+		}
+		show()
+		return
+	}
+	s.setFlash(w, "ok", "Compartilhamento “"+sh.Name+"” salvo, validado pelo testparm e recarregado.")
+	s.redirect(w, r, "/shares")
+}
+
+func (s *Server) shareDelete(w http.ResponseWriter, r *http.Request, _ *auth.Session) {
+	name := r.PostFormValue("name")
+	s.applyMu.Lock()
+	defer s.applyMu.Unlock()
+	ctx, cancel := ctxFor(r)
+	defer cancel()
+
+	doc, err := s.loadConf(ctx)
+	switch {
+	case err != nil:
+		s.setFlash(w, "error", "Não foi possível ler o smb.conf: "+err.Error())
+	case samba.IsReserved(name) || doc.Section(name) == nil:
+		s.setFlash(w, "error", "Compartilhamento não encontrado.")
+	default:
+		doc.RemoveSection(name)
+		if _, err := s.sys.ApplyConfig(ctx, []byte(doc.String())); err != nil {
+			s.setFlash(w, "error", "A configuração não foi aplicada: "+err.Error())
+		} else {
+			s.setFlash(w, "ok", "Compartilhamento “"+name+"” removido. A pasta no disco foi mantida.")
+		}
+	}
+	s.redirect(w, r, "/shares")
+}
+
+// ---------- Usuários ----------
+
+type userRow struct {
+	system.User
+	Shares []string
+}
+
+type usersData struct {
+	Rows []userRow
+	Err  string
+}
+
+// userRefs devolve, para cada usuário, os compartilhamentos que ele acessa
+// (explicitamente ou porque o compartilhamento libera todos os usuários) e
+// os que dependem dele (valid users ou force user).
+func userRefs(shares []samba.Share, name string) (access, refs []string) {
+	for _, sh := range shares {
+		listed := false
+		for _, u := range sh.ValidUsers {
+			if u == name {
+				listed = true
+			}
+		}
+		if listed || (!sh.GuestOK && len(sh.ValidUsers) == 0) {
+			access = append(access, sh.Name)
+		}
+		if listed || sh.ForceUser == name {
+			refs = append(refs, sh.Name)
+		}
+	}
+	return
+}
+
+func (s *Server) usersPage(w http.ResponseWriter, r *http.Request, sess *auth.Session) {
+	ctx, cancel := ctxFor(r)
+	defer cancel()
+	d := usersData{}
+	users, err := s.sys.ListUsers(ctx)
+	if err != nil {
+		d.Err = err.Error()
+	}
+	var shares []samba.Share
+	if doc, err := s.loadConf(ctx); err == nil {
+		shares = samba.List(doc)
+	}
+	for _, u := range users {
+		access, _ := userRefs(shares, u.Name)
+		d.Rows = append(d.Rows, userRow{User: u, Shares: access})
+	}
+	s.render(w, r, "users", s.page(sess, "Usuários", "users", d))
+}
+
+type userForm struct {
+	Name   string
+	Errors map[string]string
+	Output string
+}
+
+func validPassword(pw string) string {
+	switch {
+	case utf8.RuneCountInString(pw) < 8:
+		return "A senha precisa de pelo menos 8 caracteres."
+	case len(pw) > 128:
+		return "A senha pode ter no máximo 128 caracteres."
+	case !samba.SafeValue(pw) || strings.Contains(pw, "\\"):
+		return "A senha não pode ter quebras de linha nem barra invertida."
+	}
+	return ""
+}
+
+func (s *Server) userNew(w http.ResponseWriter, _ *http.Request, _ *auth.Session) {
+	s.renderPartial(w, "user_form", userForm{Errors: map[string]string{}})
+}
+
+func (s *Server) userCreate(w http.ResponseWriter, r *http.Request, _ *auth.Session) {
+	ctx, cancel := ctxFor(r)
+	defer cancel()
+	f := userForm{Name: strings.TrimSpace(r.PostFormValue("name")), Errors: map[string]string{}}
+	pw := r.PostFormValue("password")
+	if !samba.ReUser.MatchString(f.Name) {
+		f.Errors["name"] = "Use letras minúsculas, números, - ou _ (até 32), começando por letra."
+	}
+	if msg := validPassword(pw); msg != "" {
+		f.Errors["password"] = msg
+	}
+	if users, err := s.sys.ListUsers(ctx); err == nil {
+		for _, u := range users {
+			if u.Name == f.Name {
+				f.Errors["name"] = "Esse usuário já existe no Samba."
+			}
+		}
+	}
+	if len(f.Errors) == 0 {
+		if err := s.sys.AddUser(ctx, f.Name, pw); err != nil {
+			f.Output = err.Error()
+		} else {
+			s.setFlash(w, "ok", "Usuário “"+f.Name+"” criado (sem acesso SSH).")
+			s.redirect(w, r, "/users")
+			return
+		}
+	}
+	s.renderPartial(w, "user_form", f)
+}
+
+func (s *Server) userPasswordForm(w http.ResponseWriter, r *http.Request, _ *auth.Session) {
+	s.renderPartial(w, "user_password", userForm{Name: r.URL.Query().Get("name"), Errors: map[string]string{}})
+}
+
+func (s *Server) userPasswordSave(w http.ResponseWriter, r *http.Request, _ *auth.Session) {
+	ctx, cancel := ctxFor(r)
+	defer cancel()
+	f := userForm{Name: r.PostFormValue("name"), Errors: map[string]string{}}
+	if msg := validPassword(r.PostFormValue("password")); msg != "" {
+		f.Errors["password"] = msg
+	} else if !samba.ReUser.MatchString(f.Name) {
+		f.Output = "Usuário inválido."
+	} else if err := s.sys.SetPassword(ctx, f.Name, r.PostFormValue("password")); err != nil {
+		f.Output = err.Error()
+	} else {
+		s.setFlash(w, "ok", "Senha de “"+f.Name+"” alterada.")
+		s.redirect(w, r, "/users")
+		return
+	}
+	s.renderPartial(w, "user_password", f)
+}
+
+func (s *Server) userToggle(w http.ResponseWriter, r *http.Request, _ *auth.Session) {
+	ctx, cancel := ctxFor(r)
+	defer cancel()
+	name, enable := r.PostFormValue("name"), r.PostFormValue("enable") == "1"
+	if !samba.ReUser.MatchString(name) {
+		s.setFlash(w, "error", "Usuário inválido.")
+	} else if err := s.sys.SetUserEnabled(ctx, name, enable); err != nil {
+		s.setFlash(w, "error", err.Error())
+	} else if enable {
+		s.setFlash(w, "ok", "Usuário “"+name+"” desbloqueado.")
+	} else {
+		s.setFlash(w, "ok", "Usuário “"+name+"” bloqueado.")
+	}
+	s.redirect(w, r, "/users")
+}
+
+func (s *Server) userDelete(w http.ResponseWriter, r *http.Request, _ *auth.Session) {
+	ctx, cancel := ctxFor(r)
+	defer cancel()
+	name := r.PostFormValue("name")
+	if !samba.ReUser.MatchString(name) {
+		s.setFlash(w, "error", "Usuário inválido.")
+		s.redirect(w, r, "/users")
+		return
+	}
+	doc, err := s.loadConf(ctx)
+	if err != nil {
+		s.setFlash(w, "error", "Não foi possível ler o smb.conf: "+err.Error())
+		s.redirect(w, r, "/users")
+		return
+	}
+	if _, refs := userRefs(samba.List(doc), name); len(refs) > 0 {
+		s.setFlash(w, "error", "“"+name+"” ainda está em: "+strings.Join(refs, ", ")+". Tire-o desses compartilhamentos antes de remover.")
+		s.redirect(w, r, "/users")
+		return
+	}
+	if err := s.sys.DeleteUser(ctx, name); err != nil {
+		s.setFlash(w, "error", err.Error())
+	} else {
+		s.setFlash(w, "ok", "Usuário “"+name+"” removido.")
+	}
+	s.redirect(w, r, "/users")
+}

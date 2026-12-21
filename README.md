@@ -1,0 +1,113 @@
+# QuasarFiles
+
+Servidor de arquivos **Samba (SMB3)** com painel web leve para LXC Debian 12.
+Go + HTMX, binário único, sem banco de dados: o `smb.conf` e o `pdbedit` são a fonte da verdade.
+Instalado, atualizado e removido pela **Central NQ**, seguindo o contrato (`Samba Linux/01-contrato-central.md`).
+
+## O painel (Fase 1)
+
+- **Visão geral:** status do `smbd`/`nmbd`, iniciar/parar/reiniciar/recarregar, contagem de shares e usuários, protocolo mínimo e uso de disco por pasta.
+- **Compartilhamentos:** listar, criar, editar e excluir. Tem diagnóstico da pasta, cópia do caminho `\\host\share` e criação automática do diretório.
+- **Usuários:** criar (conta Linux sem shell + Samba), trocar a senha, bloquear/desbloquear e remover. Um usuário que ainda está em algum compartilhamento não pode ser removido.
+- **Validar e salvar:** toda alteração é gravada num arquivo temporário e validada com `testparm -s`. Depois o `smb.conf` atual vai para `/etc/samba/backups/` (ficam os 10 mais recentes), o novo é instalado e o `smbcontrol all reload-config` é executado, sem derrubar sessões.
+- **1º acesso:** a primeira tela cria o administrador do painel e depois some. Para recuperar o acesso, rode no servidor:
+  `runuser -u quasarfiles -- quasarfiles set-admin -user admin`
+- `GET /api/v1/health` (sem login) devolve `{"ok":true,"version":…,"smbd":…,"admin_configured":…}`.
+
+## Pela Central NQ
+
+| Ação | Script (no pacote) | O que faz |
+|---|---|---|
+| Instalar | `instalar.sh` | Instala samba/sudo/curl, cria o usuário `quasarfiles`, o helper, o sudoers e o serviço. Num Samba recém-instalado, liga SMB3 como mínimo. Porta: `--porta`, depois `NQ_PORT`, depois 8445. |
+| Atualizar | `atualizar.sh` | Salva a versão atual, troca, espera o `/api/v1/health` e **volta sozinho** se não subir. Não reinicia o Samba. |
+| Desinstalar | `desinstalar.sh` | Sem terminal: `--simples`, que remove só o painel. `--completa` (em `uninstall_args`) apaga também os dados do painel. **O Samba, o smb.conf, os shares, os arquivos e os usuários nunca são apagados.** |
+
+O contrato é seguido em todos os scripts:
+- Marcadores `::step:: ::ok:: ::info:: ::error::` quando há `NQ_ACTION` ou não há terminal.
+- A verificação final também emite `::check:: ok|warn|fail|<seção>|<item>`, que alimenta a aba de verificação da Central.
+- Nunca perguntam nada e usam `flock` em `/run/lock/quasarfiles.lock`.
+- Log em `/var/log/quasarfiles/<ação>-<data>.log`.
+- Códigos de saída: `0` ok, `1` falha (com volta automática), `2` incompatível sem nada alterado, `130/143` interrompido.
+
+O `nq-project.json` informa à Central os scripts, o pacote (`release`, `*linux-amd64.tar.gz`), as versões por commit, `/opt/quasarfiles` e a porta 8445.
+
+Testado num Debian 12 com systemd (Docker), simulando o lançador da Central: instalação, reinstalação, atualização, volta automática com pacote quebrado, cancelamento (143), porta incompatível (2), remoção simples e completa.
+
+## Versões: cada commit na main é uma versão
+
+1. Você roda `push_github.bat` (ou faz `git push` na `main`).
+2. O GitHub Actions (workflow **Pacote**) testa, compila e publica a Release `build-<sha7>` com `quasarfiles-0.1.N-linux-amd64.tar.gz`. Leva cerca de 2 minutos.
+3. A Central verifica o repositório a cada 5 minutos (ou no botão *Verificar agora*) e cria uma versão para o commit.
+4. *Atualizar* na Central baixa o pacote daquele commit e roda o `atualizar.sh` no servidor.
+
+| Número | Quem define | Exemplo |
+|---|---|---|
+| Versão na Central | A própria Central, em sequência | `1.1.0`, `1.1.1`… |
+| Versão do programa | `VERSION` (`0.1`) + quantidade de commits | `0.1.37` |
+| Commit | Git | `c65e6fd` |
+
+Os dois números de versão não coincidem. O que liga um ao outro é o **commit**: a Central passa `NQ_COMMIT`, e a verificação confere que o binário instalado é desse commit. Se não for, aparece um erro indicando a Release que deve ser conferida.
+
+- Um commit com `[sem versao]` na mensagem **não** vira versão (bom para ajustes de README).
+- Para mudar o começo do número do programa (ex.: `1.0`), edite o arquivo `VERSION`.
+
+### Publicar
+
+Na primeira vez, crie o repositório vazio no GitHub e cole o link em `REPO_URL`, dentro do `push_github.bat`. Depois disso, publicar uma versão é dar dois cliques no `push_github.bat`. Ele roda os testes, pede a mensagem do commit e envia para a `main`.
+
+**Ainda não implementado (decisão de 2026-12-21):** o check-in de licença (§12) e o backup de configuração para a Central (§12.4.1).
+
+## No servidor
+
+| Caminho | Conteúdo |
+|---|---|
+| `/opt/quasarfiles/` | `bin/quasarfiles`, `bin/qf-helper` (root 755), scripts de manutenção e `VERSION` |
+| `/etc/quasarfiles/quasarfiles.env` | porta, pastas permitidas e TLS (`root:quasarfiles 640`) |
+| `/var/lib/quasarfiles/` | `admin.json` e a área de preparo do smb.conf (do usuário `quasarfiles`) |
+| `/var/lib/quasarfiles-root/backups/` | as 3 últimas versões do programa, para a volta automática |
+| `/etc/samba/backups/` | `smb.conf.original` e as cópias de cada alteração |
+
+Comandos úteis no servidor:
+- `bash /opt/quasarfiles/verificar.sh` confere tudo sem alterar nada.
+- `bash /opt/quasarfiles/atualizar.sh --reverter` volta para a versão anterior.
+
+## Segurança
+
+- O painel roda como `quasarfiles`, sem privilégios. Tudo que precisa de root passa por **um único script**, o `qf-helper`, liberado no sudoers. Ele valida cada ação e argumento.
+- A senha do admin é guardada em hash PBKDF2-SHA256 com 600 mil iterações.
+- Sessão `HttpOnly` + `SameSite=Strict`, token CSRF, bloqueio de 1 min após 5 senhas erradas e CSP sem JavaScript inline.
+- Compartilhamentos só podem ficar dentro de `QF_ALLOWED_ROOTS` (padrão `/mnt /srv /data`). Valores com quebra de linha são recusados, o que impede injetar seções no `smb.conf`.
+- Usuários criados pelo painel entram no grupo `sambashare`. Shares novos já vêm com `force group = sambashare`.
+
+### LXC unprivileged
+
+Os UID/GID do container ficam deslocados em 100000 no host, então a pasta do bind mount (`mp0`) precisa ser gravável pelo grupo `sambashare` **mapeado**. Exemplo: com o GID 107 no container, rode no host:
+`chgrp -R 100107 /mnt/storage && chmod -R g+rwX /mnt/storage`
+
+## Desenvolvimento
+
+```powershell
+go test ./...
+go run ./cmd/quasarfiles -demo
+```
+
+O demo abre em http://127.0.0.1:8445. Ele simula usuários, pastas e serviço usando `demo-data/smb.conf`, e o administrador é criado no 1º acesso (apague `demo-data/` para recomeçar).
+
+Para gerar o pacote localmente (Git Bash), rode `bash scripts/build-release.sh`. O resultado sai em `release/`.
+
+```
+cmd/quasarfiles/     main: serve, version, set-admin, modo demo
+internal/smbconf/    leitor/escritor do smb.conf (preserva comentários e ordem)
+internal/samba/      modelo de compartilhamento + validação
+internal/system/     chamadas ao helper (Real) e simulação (Fake)
+internal/auth/       senha, admin do 1º acesso, sessões, limite de tentativas
+internal/web/        rotas, templates e estáticos (htmx 2.0.4 versionado, embutidos no binário)
+deploy/              helper, sudoers, unidade systemd
+scripts/             instalar, atualizar, desinstalar, verificar, lib, build-release
+```
+
+## Próximas fases (roteiro)
+
+- **Fase 2:** corrigir permissões, modal "Como conectar", configurações globais (SMB3, hosts allow, bind) e restaurar backups do `smb.conf`.
+- **Fase 3:** sessões ativas com "Desconectar", lixeira de rede com retenção, auditoria (`full_audit`) e visualizador de logs.
+- **Central:** licença (check-in) e backup de configuração.

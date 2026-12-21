@@ -1,0 +1,157 @@
+#!/bin/bash
+# qf-helper — o ÚNICO comando que o QuasarFiles pode rodar como root.
+# Instalado em /opt/quasarfiles/bin/qf-helper (root:root 755) e liberado
+# no sudoers só para o usuário "quasarfiles". Cada ação valida os próprios
+# argumentos: o sudoers não consegue validar parâmetros com segurança.
+set -euo pipefail
+umask 077
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export LC_ALL=C
+
+CONF=/etc/samba/smb.conf
+STAGING=/var/lib/quasarfiles/staging/smb.conf.new
+BACKUP_DIR=/etc/samba/backups
+KEEP_BACKUPS=10
+SHARE_GROUP=sambashare
+ENV_FILE=/etc/quasarfiles/quasarfiles.env
+
+QF_ALLOWED_ROOTS="/mnt /srv /data"
+if [ -f "$ENV_FILE" ] && [ "$(stat -c %u "$ENV_FILE")" = 0 ]; then
+	# shellcheck disable=SC1090
+	. "$ENV_FILE"
+fi
+
+die() { echo "$*" >&2; exit 1; }
+
+valid_user() {
+	[[ "${1:-}" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || die "Nome de usuário inválido."
+}
+
+read_password() {
+	local pw
+	IFS= read -r pw || die "Senha não informada."
+	[ "${#pw}" -ge 8 ] || die "A senha precisa de pelo menos 8 caracteres."
+	printf '%s' "$pw"
+}
+
+# Copia o smb.conf em preparo para um arquivo do root, recusando links.
+staged_copy() {
+	[ -f "$STAGING" ] && [ ! -L "$STAGING" ] || die "Arquivo em preparo não encontrado."
+	[ "$(stat -c %s "$STAGING")" -le 1048576 ] || die "smb.conf grande demais."
+	local tmp
+	tmp=$(mktemp /run/quasarfiles.XXXXXX)
+	cp --no-dereference -- "$STAGING" "$tmp"
+	[ -f "$tmp" ] && [ ! -L "$tmp" ] || { rm -f -- "$tmp"; die "Arquivo em preparo inválido."; }
+	printf '%s' "$tmp"
+}
+
+# Roda o testparm; falha se der erro ou parâmetro desconhecido.
+check_conf() {
+	local out rc=0
+	out=$(testparm -s "$1" 2>&1 >/dev/null) || rc=$?
+	echo "$out"
+	if [ "$rc" -ne 0 ] || grep -qiE 'unknown parameter|ignoring unknown|error loading|invalid' <<<"$out"; then
+		exit 2
+	fi
+}
+
+action="${1:-}"
+shift || true
+
+case "$action" in
+validate)
+	tmp=$(staged_copy)
+	trap 'rm -f -- "$tmp"' EXIT
+	check_conf "$tmp"
+	;;
+
+apply)
+	tmp=$(staged_copy)
+	trap 'rm -f -- "$tmp"' EXIT
+	check_conf "$tmp"
+	install -d -m 750 "$BACKUP_DIR"
+	[ -f "$CONF" ] && cp -p -- "$CONF" "$BACKUP_DIR/smb.conf.$(date +%Y%m%d-%H%M%S)"
+	install -m 644 -o root -g root -- "$tmp" "$CONF"
+	# Mantém só os backups mais recentes (o smb.conf.original nunca é apagado).
+	ls -1t "$BACKUP_DIR"/smb.conf.2* 2>/dev/null | tail -n +$((KEEP_BACKUPS + 1)) | xargs -r rm -f -- || true
+	if systemctl is-active --quiet smbd; then
+		smbcontrol all reload-config || true
+	fi
+	echo "Configuração aplicada e recarregada."
+	;;
+
+service)
+	case "${1:-}" in
+	start | stop | restart) systemctl "$1" smbd ;;
+	reload) smbcontrol all reload-config ;;
+	*) die "Ação de serviço inválida." ;;
+	esac
+	;;
+
+listusers)
+	pdbedit -L -v 2>/dev/null || true
+	;;
+
+adduser)
+	valid_user "${1:-}"
+	name=$1
+	pw=$(read_password)
+	getent group "$SHARE_GROUP" >/dev/null || groupadd --system "$SHARE_GROUP"
+	if id "$name" >/dev/null 2>&1; then
+		[ "$(id -u "$name")" -ge 1000 ] || die "\"$name\" é um usuário de sistema e não pode ser usado."
+		usermod -aG "$SHARE_GROUP" "$name"
+	else
+		useradd -M -s /usr/sbin/nologin -c quasarfiles -G "$SHARE_GROUP" "$name"
+	fi
+	printf '%s\n%s\n' "$pw" "$pw" | smbpasswd -s -a "$name" >/dev/null
+	echo "Usuário $name criado."
+	;;
+
+passwd)
+	valid_user "${1:-}"
+	pdbedit -u "$1" >/dev/null 2>&1 || die "Usuário não existe no Samba."
+	pw=$(read_password)
+	printf '%s\n%s\n' "$pw" "$pw" | smbpasswd -s "$1" >/dev/null
+	echo "Senha alterada."
+	;;
+
+enable | disable)
+	valid_user "${1:-}"
+	pdbedit -u "$1" >/dev/null 2>&1 || die "Usuário não existe no Samba."
+	if [ "$action" = enable ]; then smbpasswd -e "$1"; else smbpasswd -d "$1"; fi
+	;;
+
+deluser)
+	valid_user "${1:-}"
+	pdbedit -u "$1" >/dev/null 2>&1 && smbpasswd -x "$1" >/dev/null
+	# Só apaga a conta Linux se ela foi criada pelo QuasarFiles.
+	if [ "$(getent passwd "$1" | cut -d: -f5)" = quasarfiles ]; then
+		userdel "$1"
+	fi
+	echo "Usuário $1 removido."
+	;;
+
+mkdir)
+	p="${1:-}"
+	[[ "$p" == /* ]] || die "Caminho precisa ser absoluto."
+	[[ "$p" != *$'\n'* && "/$p/" != */../* ]] || die "Caminho inválido."
+	real=$(realpath -m -- "$p")
+	ok=0
+	for r in $QF_ALLOWED_ROOTS; do
+		r=${r%/}
+		if [ "$real" = "$r" ] || [[ "$real" == "$r"/* ]]; then ok=1; fi
+	done
+	[ "$ok" = 1 ] || die "Pasta fora das raízes permitidas ($QF_ALLOWED_ROOTS)."
+	if [ ! -e "$real" ]; then
+		getent group "$SHARE_GROUP" >/dev/null || groupadd --system "$SHARE_GROUP"
+		mkdir -p -- "$real"
+		chgrp -- "$SHARE_GROUP" "$real"
+		chmod 2775 -- "$real"
+	fi
+	echo "Pasta pronta: $real"
+	;;
+
+*)
+	die "Uso: helper {validate|apply|service|listusers|adduser|passwd|enable|disable|deluser|mkdir}"
+	;;
+esac

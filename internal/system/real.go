@@ -1,0 +1,146 @@
+package system
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"os"
+	"os/exec"
+	"sort"
+	"strings"
+	"sync"
+)
+
+// Real executa os comandos de verdade num Debian com Samba.
+type Real struct {
+	HelperPath  string // /opt/quasarfiles/bin/qf-helper
+	StagingPath string // /var/lib/quasarfiles/staging/smb.conf.new
+	ConfPath    string // /etc/samba/smb.conf
+
+	mu sync.Mutex // um smb.conf em preparo por vez
+}
+
+func run(ctx context.Context, stdin string, name string, args ...string) (string, error) {
+	cmd := exec.CommandContext(ctx, name, args...)
+	if stdin != "" {
+		cmd.Stdin = strings.NewReader(stdin)
+	}
+	var out bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &out
+	err := cmd.Run()
+	text := strings.TrimSpace(out.String())
+	if err != nil {
+		return text, &CommandError{Output: text, Err: err}
+	}
+	return text, nil
+}
+
+func (r *Real) helper(ctx context.Context, stdin string, args ...string) (string, error) {
+	return run(ctx, stdin, "sudo", append([]string{"-n", r.HelperPath}, args...)...)
+}
+
+func isActive(ctx context.Context, unit string) string {
+	out, _ := run(ctx, "", "systemctl", "is-active", unit)
+	if out == "" {
+		return "desconhecido"
+	}
+	return strings.Fields(out)[0]
+}
+
+func (r *Real) ServiceStatus(ctx context.Context) ServiceState {
+	return ServiceState{Smbd: isActive(ctx, "smbd"), Nmbd: isActive(ctx, "nmbd")}
+}
+
+func (r *Real) ServiceAction(ctx context.Context, action string) error {
+	switch action {
+	case "start", "stop", "restart", "reload":
+	default:
+		return fmt.Errorf("ação inválida: %s", action)
+	}
+	_, err := r.helper(ctx, "", "service", action)
+	return err
+}
+
+func (r *Real) ReadConfig(ctx context.Context) ([]byte, error) { return os.ReadFile(r.ConfPath) }
+
+// stage grava o novo conteúdo na área de preparo (criando o arquivo do zero,
+// para nunca seguir um link simbólico).
+func (r *Real) stage(content []byte) error {
+	_ = os.Remove(r.StagingPath)
+	f, err := os.OpenFile(r.StagingPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	if _, err := f.Write(content); err != nil {
+		f.Close()
+		return err
+	}
+	return f.Close()
+}
+
+func (r *Real) ValidateConfig(ctx context.Context, content []byte) (string, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if err := r.stage(content); err != nil {
+		return "", err
+	}
+	return r.helper(ctx, "", "validate")
+}
+
+func (r *Real) ApplyConfig(ctx context.Context, content []byte) (string, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if err := r.stage(content); err != nil {
+		return "", err
+	}
+	return r.helper(ctx, "", "apply")
+}
+
+func (r *Real) ListUsers(ctx context.Context) ([]User, error) {
+	out, err := r.helper(ctx, "", "listusers")
+	if err != nil {
+		return nil, err
+	}
+	users := ParsePdbedit(out)
+	sort.Slice(users, func(i, j int) bool { return users[i].Name < users[j].Name })
+	return users, nil
+}
+
+func (r *Real) AddUser(ctx context.Context, name, password string) error {
+	_, err := r.helper(ctx, password+"\n", "adduser", name)
+	return err
+}
+
+func (r *Real) SetPassword(ctx context.Context, name, password string) error {
+	_, err := r.helper(ctx, password+"\n", "passwd", name)
+	return err
+}
+
+func (r *Real) SetUserEnabled(ctx context.Context, name string, enabled bool) error {
+	action := "disable"
+	if enabled {
+		action = "enable"
+	}
+	_, err := r.helper(ctx, "", action, name)
+	return err
+}
+
+func (r *Real) DeleteUser(ctx context.Context, name string) error {
+	_, err := r.helper(ctx, "", "deluser", name)
+	return err
+}
+
+func (r *Real) MakeDir(ctx context.Context, path string) error {
+	_, err := r.helper(ctx, "", "mkdir", path)
+	return err
+}
+
+func (r *Real) PathExists(path string) (bool, bool) {
+	st, err := os.Stat(path)
+	if err != nil {
+		return false, false
+	}
+	return true, st.IsDir()
+}
+
+func (r *Real) DiskUsage(path string) (uint64, uint64, error) { return diskUsage(path) }

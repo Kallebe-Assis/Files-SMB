@@ -1,0 +1,15 @@
+{
+  "name": "QuasarFiles",
+  "description": "Servidor de arquivos Samba (SMB3) com painel web",
+  "package": "release",
+  "asset": "*linux-amd64.tar.gz",
+  "version_source": "commits",
+  "install": "instalar.sh",
+  "update": "atualizar.sh",
+  "uninstall": "desinstalar.sh",
+  "install_args": "",
+  "update_args": "",
+  "uninstall_args": "",
+  "install_dir": "/opt/quasarfiles",
+  "port": 8445
+}

@@ -1,0 +1,33 @@
+{{define "layout"}}<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false}'>
+<title>{{.Title}} · QuasarFiles</title>
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body{{if .CSRF}} hx-headers='{"X-CSRF-Token":"{{.CSRF}}"}'{{end}}>
+{{if .User}}
+<header class="topbar">
+  <div class="brand">QuasarFiles{{if .Demo}}<span class="env">demonstração</span>{{end}}</div>
+  <nav class="tabs" aria-label="Seções">
+    <a href="/" {{if eq .Active "dashboard"}}aria-current="page"{{end}}>Visão geral</a>
+    <a href="/shares" {{if eq .Active "shares"}}aria-current="page"{{end}}>Compartilhamentos</a>
+    <a href="/users" {{if eq .Active "users"}}aria-current="page"{{end}}>Usuários</a>
+  </nav>
+  <form class="session" hx-post="/logout">
+    <span class="muted">{{.User}}</span>
+    <button class="btn ghost small" type="submit">Sair</button>
+  </form>
+</header>
+{{end}}
+<main class="{{if .User}}container{{else}}center{{end}}">
+  {{with .Flash}}<div class="alert {{.Kind}}" role="status">{{.Msg}}</div>{{end}}
+  {{template "content" .}}
+</main>
+<div id="modal"></div>
+{{if .HtmxLocal}}<script src="/static/htmx.min.js"></script>{{else}}<script src="{{.HtmxCDN}}" crossorigin="anonymous"></script>{{end}}
+<script src="/static/app.js"></script>
+</body>
+</html>{{end}}

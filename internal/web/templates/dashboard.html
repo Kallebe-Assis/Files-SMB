@@ -1,0 +1,63 @@
+{{define "content"}}{{$d := .Data}}
+<div class="page-head">
+  <div>
+    <h1>Visão geral</h1>
+    <p class="muted">Saúde do serviço Samba e do armazenamento compartilhado.</p>
+  </div>
+  <div class="actions">
+    {{if eq $d.Service.Smbd "active"}}
+    <form hx-post="/service/reload" hx-disabled-elt="find button"><button class="btn" type="submit">Recarregar config</button></form>
+    <form hx-post="/service/restart" hx-disabled-elt="find button" hx-confirm="Reiniciar o smbd derruba as conexões ativas. Use só em último caso. Continuar?"><button class="btn" type="submit">Reiniciar</button></form>
+    <form hx-post="/service/stop" hx-disabled-elt="find button" hx-confirm="Parar o smbd desconecta todos os usuários. Continuar?"><button class="btn danger" type="submit">Parar</button></form>
+    {{else}}
+    <form hx-post="/service/start" hx-disabled-elt="find button"><button class="btn primary" type="submit">Iniciar serviço</button></form>
+    {{end}}
+  </div>
+</div>
+
+{{with $d.ConfErr}}<div class="alert error">Não foi possível ler o smb.conf: {{.}}</div>{{end}}
+
+<div class="summary">
+  <div class="stat">
+    <span class="label">Serviço smbd</span>
+    {{if eq $d.Service.Smbd "active"}}<span class="value">Ativo</span>{{else}}<span class="value st bad">{{estado $d.Service.Smbd}}</span>{{end}}
+    <span class="sub">nmbd (NetBIOS): {{estado $d.Service.Nmbd}}</span>
+  </div>
+  <div class="stat">
+    <span class="label">Compartilhamentos</span>
+    <span class="value">{{$d.SharesCount}}</span>
+    <a class="sub" href="/shares">Gerenciar</a>
+  </div>
+  <div class="stat">
+    <span class="label">Usuários do Samba</span>
+    {{if $d.UsersErr}}<span class="value">—</span><span class="sub err">{{$d.UsersErr}}</span>
+    {{else}}<span class="value">{{$d.UsersCount}}</span><span class="sub">{{if $d.UsersDisabled}}{{$d.UsersDisabled}} bloqueado(s){{else}}nenhum bloqueado{{end}}</span>{{end}}
+  </div>
+  <div class="stat">
+    <span class="label">Protocolo mínimo</span>
+    <span class="value{{if ne $d.Protocol "SMB3"}} st warn{{end}}">{{$d.Protocol}}</span>
+    <span class="sub">{{if eq $d.Protocol "SMB3"}}recomendado{{else}}recomendado: SMB3{{end}}</span>
+  </div>
+</div>
+
+<h2 class="section-title">Armazenamento</h2>
+<section class="panel flush">
+  {{if $d.Disks}}
+  <table>
+    <thead><tr><th>Pasta</th><th>Compartilhamentos</th><th>Ocupado</th><th class="num">Livre</th></tr></thead>
+    <tbody>
+    {{range $d.Disks}}
+      <tr>
+        <td class="mono">{{.Path}}</td>
+        <td>{{join .Shares ", "}}</td>
+        <td>{{if .Err}}<span class="muted">{{.Err}}</span>{{else}}
+          {{.Used}} de {{.Total}} <span class="st{{if ge .Pct 90}} bad{{else if ge .Pct 80}} warn{{else}} off{{end}}">({{.Pct}}%)</span>{{end}}
+        </td>
+        <td class="num">{{.Free}}</td>
+      </tr>
+    {{end}}
+    </tbody>
+  </table>
+  {{else}}<p class="muted">Nenhum compartilhamento com pasta configurada.</p>{{end}}
+</section>
+{{end}}

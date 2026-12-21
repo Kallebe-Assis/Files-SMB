@@ -1,0 +1,84 @@
+{{define "share_form"}}
+<div class="modal-backdrop">
+<div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+<form hx-post="/shares/save" hx-target="#modal" hx-disabled-elt="find button[type=submit]">
+  <header class="modal-head">
+    <h2 id="modal-title">{{if .IsNew}}Novo compartilhamento{{else}}Editar “{{.Original}}”{{end}}</h2>
+    <button type="button" class="btn ghost small" data-modal-close>Fechar</button>
+  </header>
+  <div class="modal-body">
+    <input type="hidden" name="original" value="{{.Original}}">
+    {{with .ApplyOutput}}<div class="alert error"><strong>Nada foi alterado no smb.conf.</strong><pre>{{.}}</pre></div>{{end}}
+
+    <div class="grid2">
+      <label class="field">Nome na rede
+        <input name="name" value="{{.Share.Name}}" required maxlength="80" placeholder="Backups" autofocus>
+        {{with index .Errors "name"}}<span class="err">{{.}}</span>{{else}}<span class="hint">Sem espaços nem acentos.</span>{{end}}
+      </label>
+      <label class="field">Descrição (opcional)
+        <input name="comment" value="{{.Share.Comment}}" maxlength="200" placeholder="Cópias de segurança">
+        {{with index .Errors "comment"}}<span class="err">{{.}}</span>{{end}}
+      </label>
+    </div>
+
+    <label class="field">Caminho no Linux
+      <input name="path" class="mono" value="{{.Share.Path}}" required placeholder="/mnt/storage/backups">
+      {{with index .Errors "path"}}<span class="err">{{.}}</span>{{else}}<span class="hint">Permitido dentro de: {{.Roots}}</span>{{end}}
+    </label>
+    <label class="check"><input type="checkbox" name="mkdir" {{if .MakeDir}}checked{{end}}> Criar diretório automaticamente se não existir</label>
+
+    <div class="grid2">
+      <fieldset class="field">
+        <legend>Status</legend>
+        <label class="check"><input type="checkbox" name="available" {{if .Share.Available}}checked{{end}}> Ativo</label>
+        <label class="check"><input type="checkbox" name="browseable" {{if .Share.Browseable}}checked{{end}}> Visível na rede</label>
+      </fieldset>
+      <fieldset class="field">
+        <legend>Modo de acesso</legend>
+        <label class="check"><input type="radio" name="access" value="rw" {{if not .Share.ReadOnly}}checked{{end}}> Leitura e escrita</label>
+        <label class="check"><input type="radio" name="access" value="ro" {{if .Share.ReadOnly}}checked{{end}}> Somente leitura</label>
+      </fieldset>
+    </div>
+
+    <fieldset class="field">
+      <legend>Quem pode acessar</legend>
+      <label class="check"><input type="checkbox" name="guest" data-guest-toggle {{if .Share.GuestOK}}checked{{end}}> Acesso público (convidado, sem senha)</label>
+      <div class="users-box" data-users-box>
+        {{if .Users}}
+          {{range .Users}}<label class="check"><input type="checkbox" name="users" value="{{.}}" {{if index $.Selected .}}checked{{end}}> {{.}}</label>{{end}}
+        {{else if .UsersErr}}<span class="err">Não foi possível listar os usuários: {{.UsersErr}}</span>
+        {{else}}<span class="muted">Nenhum usuário do Samba cadastrado ainda.</span>{{end}}
+      </div>
+      {{with index .Errors "users"}}<span class="err">{{.}}</span>{{else}}<span class="hint">Nenhum marcado = todos os usuários do Samba. O acesso público exige que o cliente Windows permita logon de convidado.</span>{{end}}
+    </fieldset>
+
+    <details class="advanced" {{if or (index .Errors "force_user") (index .Errors "force_group") (index .Errors "create_mask") (index .Errors "dir_mask")}}open{{end}}>
+      <summary>Avançado</summary>
+      <div class="grid2">
+        <label class="field">Forçar usuário
+          <input name="force_user" value="{{.Share.ForceUser}}" placeholder="ex.: www-data">
+          {{with index .Errors "force_user"}}<span class="err">{{.}}</span>{{end}}
+        </label>
+        <label class="field">Forçar grupo
+          <input name="force_group" value="{{.Share.ForceGroup}}" placeholder="sambashare">
+          {{with index .Errors "force_group"}}<span class="err">{{.}}</span>{{else}}<span class="hint">Com “sambashare”, todos os usuários conseguem gravar.</span>{{end}}
+        </label>
+        <label class="field">Máscara de arquivos
+          <input name="create_mask" class="mono" value="{{.Share.CreateMask}}" placeholder="0664">
+          {{with index .Errors "create_mask"}}<span class="err">{{.}}</span>{{end}}
+        </label>
+        <label class="field">Máscara de pastas
+          <input name="dir_mask" class="mono" value="{{.Share.DirMask}}" placeholder="0775">
+          {{with index .Errors "dir_mask"}}<span class="err">{{.}}</span>{{end}}
+        </label>
+      </div>
+    </details>
+  </div>
+  <footer class="modal-foot">
+    <button type="button" class="btn ghost" data-modal-close>Cancelar</button>
+    <button type="submit" class="btn primary"><span class="spinner htmx-indicator" aria-hidden="true"></span>Validar e salvar</button>
+  </footer>
+</form>
+</div>
+</div>
+{{end}}

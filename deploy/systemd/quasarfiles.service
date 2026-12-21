@@ -1,0 +1,18 @@
+[Unit]
+Description=QuasarFiles - painel de gerenciamento do Samba
+After=network-online.target smbd.service
+Wants=network-online.target
+
+[Service]
+User=quasarfiles
+Group=quasarfiles
+EnvironmentFile=/etc/quasarfiles/quasarfiles.env
+ExecStart=/opt/quasarfiles/bin/quasarfiles serve
+Restart=on-failure
+RestartSec=3
+PrivateTmp=yes
+# NoNewPrivileges e ProtectSystem ficam desligados de propósito: o sudo do
+# helper precisa de setuid e de gravar em /etc/samba e /etc/passwd.
+
+[Install]
+WantedBy=multi-user.target
