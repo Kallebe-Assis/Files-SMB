@@ -8,7 +8,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/Kallebe-Assis/QuasarFiles/internal/smbconf"
+	"github.com/Kallebe-Assis/Files-SMB/internal/smbconf"
 )
 
 // Seções que o painel não gerencia como compartilhamento comum.

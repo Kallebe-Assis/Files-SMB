@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/Kallebe-Assis/QuasarFiles/internal/auth"
+	"github.com/Kallebe-Assis/Files-SMB/internal/auth"
 )
 
 // Minha conta: troca da própria senha.

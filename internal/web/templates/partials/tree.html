@@ -1,0 +1,14 @@
+{{define "icon-folder"}}<svg class="tree-ico" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M3 6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1Z"/></svg>{{end}}
+
+{{define "tree"}}<nav class="panel tree" aria-label="Árvore de pastas">
+  <a class="tree-root" href="/files">{{template "icon-folder"}}Raiz</a>
+  <ul>{{template "tree_nodes" .}}</ul>
+</nav>{{end}}
+
+{{define "tree_nodes"}}{{range .}}<li>
+  <div class="tree-row{{if .Current}} current{{end}}">
+    {{if .Has}}<button type="button" class="tree-toggle" data-tree-toggle="{{.Load}}" aria-expanded="{{.Open}}" aria-label="Abrir ou fechar {{.Name}}"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>{{else}}<span class="tree-toggle"></span>{{end}}
+    {{if .Err}}<span class="tree-name muted" title="{{.Err}}">{{template "icon-folder"}}{{.Name}}</span>{{else}}<a class="tree-name" href="{{.Link}}" title="{{.Name}}"{{if .Current}} aria-current="true"{{end}}>{{template "icon-folder"}}{{.Name}}</a>{{end}}
+  </div>
+  <ul{{if not .Open}} hidden{{end}}>{{if .Kids}}{{template "tree_nodes" .Kids}}{{end}}</ul>
+</li>{{end}}{{end}}

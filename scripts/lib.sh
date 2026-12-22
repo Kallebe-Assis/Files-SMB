@@ -1,5 +1,5 @@
 #!/bin/bash
-# lib.sh — funções comuns dos scripts do QuasarFiles (instalar, atualizar, desinstalar, verificar).
+# lib.sh — funções comuns dos scripts do Files-SMB (instalar, atualizar, desinstalar, verificar).
 #
 # Segue o contrato da Central NQ (Samba Linux/01-contrato-central.md):
 #   - sem terminal ou com NQ_ACTION definido, imprime os marcadores ::step:: ::ok:: ::info:: ::error::
@@ -141,12 +141,12 @@ checa() {
 
 confere_sha() { [[ -f "$1" && -f "$2" ]] && [[ "$(sha256sum < "$1")" == "$(sha256sum < "$2")" ]]; }
 
-# trava: uma operação do QuasarFiles por vez neste servidor
+# trava: uma operação do Files-SMB por vez neste servidor
 travar() {
   mkdir -p "$(dirname "$LOCKF")"
   exec 9>"$LOCKF"
   if ! flock -n 9; then
-    erro "outra instalação/atualização/remoção do QuasarFiles está rodando neste servidor. Aguarde ela terminar"
+    erro "outra instalação/atualização/remoção do Files-SMB está rodando neste servidor. Aguarde ela terminar"
     exit 1
   fi
 }
@@ -180,7 +180,7 @@ apagar_pasta() {
       erro "recusei apagar $p (pasta protegida)"; return 1 ;;
   esac
   [[ "$p" == /opt/quasarfiles || "$p" == /var/lib/quasarfiles* || "$p" == /etc/quasarfiles ]] \
-    || { erro "recusei apagar $p (fora das pastas do QuasarFiles)"; return 1; }
+    || { erro "recusei apagar $p (fora das pastas do Files-SMB)"; return 1; }
   [[ -e "$p" ]] || return 0
   run "pasta $p apagada" rm -rf -- "$p"
 }
@@ -389,12 +389,12 @@ verificar_instalacao() {
   local proto; proto="$(testparm -s --parameter-name='server min protocol' 2>/dev/null)"
   [[ "${proto^^}" == SMB3* ]] && ok "protocolo mínimo: $proto" || aviso "protocolo mínimo do Samba: ${proto:-padrão} (recomendado SMB3)"
 
-  titulo "Verificando o painel QuasarFiles"
+  titulo "Verificando o painel Files-SMB"
   checa "serviço quasarfiles ativo" systemctl is-active --quiet quasarfiles
   checa "quasarfiles habilitado no boot" systemctl is-enabled --quiet quasarfiles
   local nr; nr="$(systemctl show -p NRestarts --value quasarfiles 2>/dev/null)"
   [[ "${nr:-0}" -le 3 ]] && ok "sem reinícios em série (NRestarts=${nr:-0})" || aviso "o serviço reiniciou ${nr} vezes (veja: journalctl -u quasarfiles)"
-  [[ "$(porta_dono "$porta" tcp)" == quasarfiles ]] && ok "painel escutando na porta $porta" || erro "nada do QuasarFiles escutando na porta $porta"
+  [[ "$(porta_dono "$porta" tcp)" == quasarfiles ]] && ok "painel escutando na porta $porta" || erro "nada do Files-SMB escutando na porta $porta"
   local h; h="$(curl -fsS -m 5 "http://127.0.0.1:$porta/api/v1/health" 2>/dev/null)"
   [[ "$h" == *'"ok":true'* ]] && ok "API saudável" || erro "API não respondeu saudável: ${h:-sem resposta}"
   if [[ "$h" == *'"admin_configured":false'* ]]; then

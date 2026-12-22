@@ -1,4 +1,4 @@
-/* QuasarFiles — visual sóbrio: tons neutros, uma cor de destaque, cor de estado só em alerta/erro. */
+/* Files-SMB — visual sóbrio: tons neutros, uma cor de destaque, cor de estado só em alerta/erro. */
 :root {
   /* Azul bem escuro com um toque de roxo (base #11152A). */
   --bg: #0b0e1d;
@@ -265,5 +265,107 @@ svg.bar { width: 100%; height: 8px; display: block; border-radius: 4px; overflow
 .brand:hover { text-decoration: none; }
 .brand-logo { display: block; width: 40px; height: 30px; object-fit: contain; border-radius: 4px; }
 .brand.big { flex-direction: column; gap: .5rem; text-align: center; }
-.brand-logo.big { width: 120px; height: 90px; border-radius: 8px; }
+.brand-full { display: block; width: 220px; height: auto; border-radius: 8px; }
 .tabs { scrollbar-width: none; } .tabs::-webkit-scrollbar { display: none; }
+
+/* ---------- Interface limpa: dicas, linhas únicas, filtros ---------- */
+:root { --ok: #86c9a4; }
+.st.good { color: var(--ok); }
+.page-head { align-items: center; }
+.title-row { display: flex; align-items: center; gap: .5rem; }
+.title-row h1 { margin: 0; }
+.tip { position: relative; display: inline-block; cursor: help; }
+.tip a { cursor: pointer; }
+.tip.info { color: var(--muted); line-height: 0; }
+.tip.info:hover, .tip.info:focus { color: var(--accent); }
+.tip-box {
+  display: none; position: absolute; left: 0; top: calc(100% + 6px); z-index: 30; width: max-content; max-width: min(340px, 70vw);
+  padding: .5rem .7rem; font-size: .82rem; font-weight: 400; line-height: 1.45; white-space: normal; text-align: left; cursor: default;
+  color: var(--text); background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 8px 24px rgba(0, 0, 0, .35);
+}
+.tip:hover > .tip-box, .tip:focus > .tip-box, .tip:focus-within > .tip-box { display: block; }
+table.lines td { white-space: nowrap; vertical-align: middle; }
+.path { display: inline-block; max-width: 300px; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; margin-right: .5rem; }
+@media (max-width: 1000px) { table.lines th, table.lines td { padding-left: .6rem; padding-right: .6rem; } .path { max-width: 130px; } }
+dialog.filters-dialog { padding: 0; color: var(--text); max-width: 620px; }
+dialog.filters-dialog::backdrop { background: rgba(8, 10, 22, .6); }
+.filters-dialog .filters { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); padding-bottom: 1.1rem; }
+.filters-dialog .modal-foot { justify-content: space-between; }
+
+/* ---------- Animações: rede do login e logo do cabeçalho (só CSS; param com "reduzir movimento") ---------- */
+.net-scene { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.login { position: relative; box-shadow: 0 20px 60px rgba(0, 0, 0, .45); }
+.ns-lines path { fill: none; stroke: var(--line); stroke-width: 1.5; }
+.ns-nodes circle { fill: var(--bg); stroke: #4a5490; stroke-width: 1.5; }
+.ns-pulses path { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linecap: round; stroke-dasharray: 50 1100; stroke-dashoffset: 60; opacity: .75; }
+.ns-shape { fill: var(--surface-2); stroke: var(--accent); stroke-width: 1.5; stroke-linejoin: round; }
+.ns-ink { fill: none; stroke: var(--accent); stroke-width: 1.3; opacity: .7; }
+.ns-dot { fill: var(--accent); }
+.ns-files > g { offset-rotate: 0deg; opacity: 0; }
+.ns-files .f1 { offset-path: path("M-20 160H260L380 280H600L720 400"); }
+.ns-files .f2 { offset-path: path("M-20 430H200L240 470H720"); }
+.ns-files .f3 { offset-path: path("M-20 740H300L440 600H620L720 500"); }
+.ns-files .f4 { offset-path: path("M1460 120H1180L1040 260H860L720 400"); }
+.ns-files .f5 { offset-path: path("M1460 400H1260L1200 460H720"); }
+.ns-files .f6 { offset-path: path("M1460 780H1160L1000 620H820L720 520"); }
+
+.logo-fx { position: relative; display: block; overflow: hidden; border-radius: 4px; }
+.logo-fx::after {
+  content: ""; position: absolute; inset: 0; transform: translateX(-120%);
+  background: linear-gradient(105deg, transparent 30%, rgba(255, 255, 255, .45) 50%, transparent 70%);
+}
+.logo-file { position: absolute; left: 15px; top: 9px; opacity: 0; }
+.logo-file path { fill: var(--text); stroke: var(--bg); stroke-width: 1; stroke-linejoin: round; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .login { animation: login-in .5s ease-out both; }
+  .ns-pulses path { animation: ns-pulse 6s linear infinite; }
+  .ns-pulses .p2 { animation-delay: -2.2s; } .ns-pulses .p3 { animation-delay: -4.1s; }
+  .ns-pulses .p4 { animation-delay: -3.3s; } .ns-pulses .p5 { animation-delay: -5.2s; } .ns-pulses .p6 { animation-delay: -1.1s; }
+  .ns-files > g { animation: ns-file 15s linear infinite; }
+  .ns-files .f2 { animation-duration: 18s; animation-delay: -7s; animation-direction: reverse; }
+  .ns-files .f3 { animation-duration: 16s; animation-delay: -11s; }
+  .ns-files .f4 { animation-duration: 17s; animation-delay: -4s; }
+  .ns-files .f5 { animation-duration: 14s; animation-delay: -9s; }
+  .ns-files .f6 { animation-duration: 19s; animation-delay: -13s; animation-direction: reverse; }
+  .brand:hover .brand-logo, .brand:focus-visible .brand-logo { animation: logo-pop .9s ease-in-out; }
+  .brand:hover .logo-file, .brand:focus-visible .logo-file { animation: logo-file .9s ease-in-out; }
+  .brand:hover .logo-fx::after, .brand:focus-visible .logo-fx::after { animation: logo-shine .7s .55s ease-out; }
+}
+@keyframes login-in { from { opacity: 0; transform: translateY(10px); } }
+@keyframes ns-pulse { from { stroke-dashoffset: 60; } to { stroke-dashoffset: -1010; } }
+@keyframes ns-file { 0% { offset-distance: 0%; opacity: 0; } 8%, 90% { opacity: 1; } 100% { offset-distance: 100%; opacity: 0; } }
+@keyframes logo-pop { 0%, 100% { transform: none; } 45% { transform: scale(.94); } 65% { transform: scale(1.06); } }
+@keyframes logo-file { 0% { opacity: 0; transform: translateY(-22px); } 25% { opacity: 1; } 60% { opacity: 1; transform: none; } 80%, 100% { opacity: 0; transform: scale(.4); } }
+@keyframes logo-shine { to { transform: translateX(120%); } }
+
+/* ---------- Abas das Configurações, aba Servidor e árvore de pastas ---------- */
+.subtabs { display: flex; gap: .25rem; margin: .6rem 0 1.25rem; border-bottom: 1px solid var(--line); }
+.subtabs a { padding: .5rem .9rem; color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.subtabs a:hover { color: var(--text); text-decoration: none; }
+.subtabs a[aria-current="page"] { color: var(--text); font-weight: 600; border-bottom-color: var(--accent); }
+.title-row h2 { margin: 0; }
+h3 { font-size: .95rem; font-weight: 600; margin: 0 0 .5rem; }
+.changes { margin: 0 0 1rem; padding-left: 1.1rem; }
+.st-line { margin: 0 0 .4rem; }
+.st-line.good { color: var(--ok); } .st-line.bad { color: var(--bad); }
+.update-now { display: flex; align-items: center; gap: .5rem; }
+details summary { cursor: pointer; color: var(--muted); }
+.log { margin: .5rem 0 0; padding: .75rem; max-height: 340px; overflow: auto; font-size: .8rem; white-space: pre-wrap; background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius); }
+.with-tree { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 1rem; align-items: start; margin-top: 1rem; }
+.with-tree > .tree-main > :first-child, .with-tree > .tree-main > div > .section-title:first-child { margin-top: 0; }
+.tree { margin: 0; padding: .6rem; overflow: auto; max-height: calc(100vh - 80px); position: sticky; top: 64px; }
+.tree ul { list-style: none; margin: 0; padding: 0; }
+.tree ul ul { padding-left: .85rem; }
+.tree-root { display: flex; align-items: center; gap: .4rem; padding: .25rem .4rem; font-weight: 600; color: var(--text); }
+.tree-row { display: flex; align-items: center; border-radius: 4px; }
+.tree-row:hover { background: var(--surface-2); }
+.tree-row.current { background: var(--surface-2); box-shadow: inset 2px 0 0 var(--accent); }
+.tree-row.current .tree-name { color: var(--text); font-weight: 600; }
+.tree-toggle { flex: none; width: 22px; height: 26px; display: inline-flex; align-items: center; justify-content: center; padding: 0; border: 0; background: none; color: var(--muted); }
+button.tree-toggle { cursor: pointer; }
+.tree-toggle svg { transition: transform .15s; }
+.tree-toggle[aria-expanded="true"] svg { transform: rotate(90deg); }
+.tree-name { flex: 1; min-width: 0; padding: .2rem .3rem .2rem 0; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tree-ico { vertical-align: -2px; margin-right: .4rem; color: var(--accent); opacity: .8; }
+@media (max-width: 900px) { .with-tree { grid-template-columns: minmax(0, 1fr); } .tree { position: static; max-height: 240px; } }

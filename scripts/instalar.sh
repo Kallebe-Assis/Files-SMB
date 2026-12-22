@@ -1,5 +1,5 @@
 #!/bin/bash
-# Instalador do QuasarFiles (painel do Samba) para Debian 12 — contêiner LXC ou VM.
+# Instalador do Files-SMB (painel do Samba) para Debian 12 — contêiner LXC ou VM.
 #
 # Uso (como root, dentro da pasta do pacote extraído):
 #   bash instalar.sh                # painel na porta 8445
@@ -37,12 +37,12 @@ PORTA="${PORTA:-$PORTA_PADRAO}"
 (( PORTA != 445 && PORTA != 139 )) || incompativel "a porta $PORTA é do próprio Samba: cadastre outra porta para o painel"
 
 VERSAO="$(tr -d '[:space:]' < "$PKG/VERSION" 2>/dev/null)"
-echo "${C_TIT}QuasarFiles ${VERSAO} — instalação${C_0}"
+echo "${C_TIT}Files-SMB ${VERSAO} — instalação${C_0}"
 REINSTALL=0
 [[ -x "$APP/bin/quasarfiles" && -f "$ENVF" ]] && REINSTALL=1
 [[ $REINSTALL -eq 1 ]] && info "instalação anterior encontrada: será reinstalado mantendo dados e configurações"
 if [[ -n "${NQ_DIR:-}" && "${NQ_DIR%/}" != "$APP" ]]; then
-  aviso "a pasta do cadastro na Central (${NQ_DIR}) é ignorada: o QuasarFiles sempre instala em $APP"
+  aviso "a pasta do cadastro na Central (${NQ_DIR}) é ignorada: o Files-SMB sempre instala em $APP"
 fi
 
 # ---------------- 1. pré-checagem (nada é alterado; incompatível → código 2) ----------------
@@ -98,7 +98,7 @@ if systemctl is-active --quiet smbd; then ok "smbd já está rodando"
 else run_critico "smbd iniciado" systemctl start smbd; fi
 
 # ---------------- 5. arquivos do programa ----------------
-titulo "Instalando o QuasarFiles $VERSAO"
+titulo "Instalando o Files-SMB $VERSAO"
 ARQ=""
 if [[ $REINSTALL -eq 1 ]]; then
   ATUAL="$("$APP/bin/quasarfiles" version 2>/dev/null | awk '{print $3}')"
@@ -137,7 +137,7 @@ install -m 0440 -o root -g root "$PKG/deploy/sudoers/quasarfiles" "$SUDOERS.novo
 titulo "Gravando a configuração"
 if [[ ! -f "$ENVF" ]]; then
   cat > "$ENVF" <<'EOF'
-# Configuração do QuasarFiles. Depois de editar: systemctl restart quasarfiles
+# Configuração do Files-SMB. Depois de editar: systemctl restart quasarfiles
 # Endereço do painel (prefira o IP da LAN/VLAN de gestão, ex.: 10.0.0.5:8445)
 QF_HTTP_ADDR=:8445
 # Pastas onde compartilhamentos podem ser criados (separadas por espaço)
@@ -177,11 +177,11 @@ verificar_instalacao "$(awk '{print $1}' "$PKG/VERSION" 2>/dev/null | tr -d '[:s
 IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
 if resumo; then
   echo
-  echo "${C_OK}QuasarFiles $VERSAO instalado e verificado.${C_0}"
+  echo "${C_OK}Files-SMB $VERSAO instalado e verificado.${C_0}"
   echo "  Painel:     http://$IP:$PORTA   (no primeiro acesso você cria o administrador)"
   echo "  Rede:       \\\\$IP\\<compartilhamento>  (porta 445)"
   echo "  Verificar:  bash $APP/verificar.sh"
-  [[ $CENTRAL -eq 1 ]] && echo "::ok:: QuasarFiles $VERSAO instalado: http://$IP:$PORTA"
+  [[ $CENTRAL -eq 1 ]] && echo "::ok:: Files-SMB $VERSAO instalado: http://$IP:$PORTA"
   exit 0
 fi
 echo

@@ -11,10 +11,10 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/Kallebe-Assis/QuasarFiles/internal/auth"
-	"github.com/Kallebe-Assis/QuasarFiles/internal/buildinfo"
-	"github.com/Kallebe-Assis/QuasarFiles/internal/samba"
-	"github.com/Kallebe-Assis/QuasarFiles/internal/system"
+	"github.com/Kallebe-Assis/Files-SMB/internal/auth"
+	"github.com/Kallebe-Assis/Files-SMB/internal/buildinfo"
+	"github.com/Kallebe-Assis/Files-SMB/internal/samba"
+	"github.com/Kallebe-Assis/Files-SMB/internal/system"
 )
 
 // ---------- Login ----------
@@ -81,7 +81,7 @@ func (s *Server) setupSubmit(w http.ResponseWriter, r *http.Request) {
 		Name: cookieSession, Value: sess.ID, Path: "/", HttpOnly: true,
 		SameSite: http.SameSiteStrictMode, Secure: s.cfg.SecureCookies,
 	})
-	s.setFlash(w, "ok", "Administrador “"+user+"” criado. Bem-vindo ao QuasarFiles!")
+	s.setFlash(w, "ok", "Administrador “"+user+"” criado. Bem-vindo ao Files-SMB!")
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
@@ -489,7 +489,7 @@ func (s *Server) usersPage(w http.ResponseWriter, r *http.Request, sess *auth.Se
 		access, _ := userRefs(shares, u.Name)
 		d.Rows = append(d.Rows, userRow{User: u, Shares: access, Admin: s.admins.Is(u.Name)})
 	}
-	s.render(w, r, "users", s.page(sess, "Usuários", "users", d))
+	s.render(w, r, "users", s.settingsTab(sess, "Usuários", "users", d))
 }
 
 type userForm struct {
@@ -543,11 +543,11 @@ func (s *Server) userCreate(w http.ResponseWriter, r *http.Request, _ *auth.Sess
 			f.Output = err.Error()
 		} else if out, err := s.setUserShares(ctx, f.Name, sel); err != nil {
 			s.setFlash(w, "error", "Usuário “"+f.Name+"” criado, mas as pastas não foram aplicadas: "+out)
-			s.redirect(w, r, "/users")
+			s.redirect(w, r, "/settings/users")
 			return
 		} else {
 			s.setFlash(w, "ok", "Usuário “"+f.Name+"” criado (sem acesso SSH).")
-			s.redirect(w, r, "/users")
+			s.redirect(w, r, "/settings/users")
 			return
 		}
 	}
@@ -570,7 +570,7 @@ func (s *Server) userPasswordSave(w http.ResponseWriter, r *http.Request, _ *aut
 		f.Output = err.Error()
 	} else {
 		s.setFlash(w, "ok", "Senha de “"+f.Name+"” alterada.")
-		s.redirect(w, r, "/users")
+		s.redirect(w, r, "/settings/users")
 		return
 	}
 	s.renderPartial(w, "user_password", f)
@@ -590,7 +590,7 @@ func (s *Server) userToggle(w http.ResponseWriter, r *http.Request, _ *auth.Sess
 		s.sessions.DeleteUser(name)
 		s.setFlash(w, "ok", "Usuário “"+name+"” bloqueado.")
 	}
-	s.redirect(w, r, "/users")
+	s.redirect(w, r, "/settings/users")
 }
 
 func (s *Server) userDelete(w http.ResponseWriter, r *http.Request, _ *auth.Session) {
@@ -599,18 +599,18 @@ func (s *Server) userDelete(w http.ResponseWriter, r *http.Request, _ *auth.Sess
 	name := r.PostFormValue("name")
 	if !samba.ReUser.MatchString(name) {
 		s.setFlash(w, "error", "Usuário inválido.")
-		s.redirect(w, r, "/users")
+		s.redirect(w, r, "/settings/users")
 		return
 	}
 	doc, err := s.loadConf(ctx)
 	if err != nil {
 		s.setFlash(w, "error", "Não foi possível ler o smb.conf: "+err.Error())
-		s.redirect(w, r, "/users")
+		s.redirect(w, r, "/settings/users")
 		return
 	}
 	if _, refs := userRefs(samba.List(doc), name); len(refs) > 0 {
 		s.setFlash(w, "error", "“"+name+"” ainda está em: "+strings.Join(refs, ", ")+". Tire-o desses compartilhamentos antes de remover.")
-		s.redirect(w, r, "/users")
+		s.redirect(w, r, "/settings/users")
 		return
 	}
 	if err := s.sys.DeleteUser(ctx, name); err != nil {
@@ -622,7 +622,7 @@ func (s *Server) userDelete(w http.ResponseWriter, r *http.Request, _ *auth.Sess
 		}
 		s.setFlash(w, "ok", "Usuário “"+name+"” removido.")
 	}
-	s.redirect(w, r, "/users")
+	s.redirect(w, r, "/settings/users")
 }
 
 // userAdmin marca ou desmarca um usuário do Samba como administrador do painel.
@@ -644,5 +644,5 @@ func (s *Server) userAdmin(w http.ResponseWriter, r *http.Request, sess *auth.Se
 			s.setFlash(w, "ok", "“"+name+"” agora é usuário comum do painel (só vê os arquivos dele).")
 		}
 	}
-	s.redirect(w, r, "/users")
+	s.redirect(w, r, "/settings/users")
 }

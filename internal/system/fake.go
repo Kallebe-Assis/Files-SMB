@@ -9,8 +9,9 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
-	"github.com/Kallebe-Assis/QuasarFiles/internal/smbconf"
+	"github.com/Kallebe-Assis/Files-SMB/internal/smbconf"
 )
 
 // Fake simula o servidor para o modo demonstração (roda até no Windows).
@@ -23,6 +24,8 @@ type Fake struct {
 	pw    map[string]string
 	FSDir string // pastas simuladas dos compartilhamentos
 	smbd  string
+	upd   time.Time // início da atualização simulada
+	updV  string
 }
 
 // NewFake cria a simulação com alguns usuários; os arquivos dos compartilhamentos ficam em fsDir.
@@ -170,4 +173,27 @@ func (f *Fake) MountPoint(path string) string {
 		return "/mnt/storage"
 	}
 	return "/"
+}
+
+// StartUpdate do demo só simula o andamento (nada é baixado nem instalado).
+func (f *Fake) StartUpdate(_ context.Context, version, _ string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.upd, f.updV = time.Now(), version
+	return nil
+}
+
+func (f *Fake) UpdateLog(context.Context) (bool, string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.upd.IsZero() {
+		return false, "", nil
+	}
+	lines := []string{"::alvo:: " + f.updV, "::step:: Obtendo o pacote", "::ok:: pacote íntegro (gzip -t)", "::step:: Cópia de segurança",
+		"::ok:: versão atual salva", "::step:: Trocando os arquivos (simulado)", "::ok:: painel iniciado", "::fim:: 0"}
+	n := int(time.Since(f.upd)/time.Second) + 1
+	if n >= len(lines) {
+		return false, strings.Join(lines, "\n"), nil
+	}
+	return true, strings.Join(lines[:n], "\n"), nil
 }

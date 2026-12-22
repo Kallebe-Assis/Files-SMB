@@ -6,8 +6,8 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/Kallebe-Assis/QuasarFiles/internal/auth"
-	"github.com/Kallebe-Assis/QuasarFiles/internal/samba"
+	"github.com/Kallebe-Assis/Files-SMB/internal/auth"
+	"github.com/Kallebe-Assis/Files-SMB/internal/samba"
 )
 
 // Pastas de um usuário, escolhidas na tela Usuários (grava o "valid users" de cada compartilhamento).
@@ -149,5 +149,5 @@ func (s *Server) userSharesSave(w http.ResponseWriter, r *http.Request, sess *au
 		return
 	}
 	s.setFlash(w, "ok", "Pastas de “"+f.Name+"” atualizadas.")
-	s.redirect(w, r, "/users")
+	s.redirect(w, r, "/settings/users")
 }

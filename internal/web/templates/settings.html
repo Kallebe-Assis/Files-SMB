@@ -1,19 +1,13 @@
 {{define "content"}}{{$d := .Data}}
-<div class="page-head">
-  <div>
-    <h1>Configurações</h1>
-    <p class="muted">Ajustes do painel.</p>
-  </div>
-</div>
-
+{{template "settings_head" .}}
 <section class="panel account">
   <h2>Acesso pelo domínio</h2>
   <p class="muted">Para abrir o painel por um nome, sem digitar a porta: cadastre o nome no DNS da sua rede (no MikroTik, por exemplo) apontando para <code>{{$d.IP}}</code> e ligue a porta {{$d.Port}} abaixo. O endereço com <code>:{{$d.MainPort}}</code> continua funcionando.</p>
   {{with $d.PortErr}}<div class="alert error">A porta {{$d.Port}} está configurada, mas não abriu: {{.}}</div>{{end}}
-  <form method="post" action="/settings" autocomplete="off">
+  <form method="post" action="/settings/domain" autocomplete="off">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <label class="field">Nome (domínio)
-      <input type="text" name="domain" value="{{$d.Domain}}" placeholder="arquivos.empresa.local" maxlength="253">
+      <input type="text" name="domain" value="{{$d.Domain}}" placeholder="arquivos.empresa.lan" maxlength="253">
       <span class="sub">Só para mostrar o endereço certo aqui e nos atalhos. Quem resolve o nome é o DNS da rede.</span>
       {{with index $d.Errors "domain"}}<span class="err">{{.}}</span>{{end}}
     </label>

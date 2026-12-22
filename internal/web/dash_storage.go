@@ -5,8 +5,8 @@ import (
 	"net/http"
 	"sort"
 
-	"github.com/Kallebe-Assis/QuasarFiles/internal/auth"
-	"github.com/Kallebe-Assis/QuasarFiles/internal/files"
+	"github.com/Kallebe-Assis/Files-SMB/internal/auth"
+	"github.com/Kallebe-Assis/Files-SMB/internal/files"
 )
 
 // Armazenamento da visão geral: um cartão por disco (gráfico de rosca + barras por compartilhamento)

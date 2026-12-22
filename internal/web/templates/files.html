@@ -1,16 +1,19 @@
 {{define "content"}}{{$d := .Data}}
 <div class="page-head">
-  <div>
+  <div class="title-row">
     <h1>{{if $d.Share.Name}}{{$d.Share.Name}}{{else}}Arquivos{{end}}</h1>
-    <p class="muted">{{if $d.Share.Path}}<code>{{$d.Share.Path}}</code> · {{end}}Somente leitura: para alterar arquivos, use a pasta de rede.</p>
+    <span class="tip info" tabindex="0" aria-label="Informações">{{template "icon-info"}}<span class="tip-box" role="tooltip">{{with $d.Share.Path}}{{.}}<br>{{end}}Somente leitura: para alterar arquivos, use a pasta de rede.</span></span>
   </div>
   <div class="actions">
     {{template "refresh"}}
-    {{if .Share.Name}}<a class="btn" href="/files?share={{.Share.Name}}{{if .Rel}}&amp;pasta={{.Rel}}{{end}}">Pesquisar nesta pasta</a>{{end}}
+    {{if $d.Share.Name}}<a class="btn" href="/files?share={{$d.Share.Name}}{{if $d.Rel}}&amp;pasta={{$d.Rel}}{{end}}">Pesquisar nesta pasta</a>{{end}}
     <a class="btn" href="/files">Todos os arquivos</a>
   </div>
 </div>
 
+<div class="with-tree">
+{{template "tree" $d.Tree}}
+<div class="tree-main">
 {{if $d.Err}}<div class="alert error">{{$d.Err}}</div>
 {{else}}
 <nav class="crumbs" aria-label="Caminho">
@@ -45,4 +48,6 @@
 </section>
 <p class="hint">{{num $d.Listing.Dirs}} pasta(s) e {{num $d.Listing.Files}} arquivo(s) nesta pasta, somando {{bytes $d.Listing.Bytes}} (sem contar as subpastas).{{if $d.Listing.Truncated}} Mostrando só os primeiros 2.000 itens.{{end}}</p>
 {{end}}
+</div>
+</div>
 {{end}}

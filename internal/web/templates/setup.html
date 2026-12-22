@@ -1,6 +1,7 @@
 {{define "content"}}
+{{template "net_scene"}}
 <form class="card login" method="post" action="/setup" autocomplete="off">
-  <div class="brand big"><img class="brand-logo big" src="/static/logo.png" alt="" width="120" height="90">QuasarFiles</div>
+  <div class="brand big"><img class="brand-full" src="/static/logo-full.jpg" alt="Files-SMB" width="220" height="221"></div>
   <p><strong>Primeiro acesso.</strong> <span class="muted">Crie o administrador do painel. Esta tela só aparece uma vez.</span></p>
   {{with .Data.Error}}<div class="alert error" role="alert">{{.}}</div>{{end}}
   <label class="field">Usuário

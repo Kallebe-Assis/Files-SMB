@@ -17,10 +17,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Kallebe-Assis/QuasarFiles/internal/auth"
-	"github.com/Kallebe-Assis/QuasarFiles/internal/files"
-	"github.com/Kallebe-Assis/QuasarFiles/internal/smbconf"
-	"github.com/Kallebe-Assis/QuasarFiles/internal/system"
+	"github.com/Kallebe-Assis/Files-SMB/internal/auth"
+	"github.com/Kallebe-Assis/Files-SMB/internal/files"
+	"github.com/Kallebe-Assis/Files-SMB/internal/smbconf"
+	"github.com/Kallebe-Assis/Files-SMB/internal/system"
+	"github.com/Kallebe-Assis/Files-SMB/internal/update"
 )
 
 //go:embed templates static
@@ -32,9 +33,10 @@ type Config struct {
 	SecureCookies bool
 	Demo          bool
 	AdminFile     string
-	AdminsFile    string // usuários do Samba marcados como administradores do painel
-	SettingsFile  string // configurações feitas pela tela (domínio, porta 80)
-	ExtraAddr     string // endereço da porta extra do acesso pelo domínio (":80")
+	AdminsFile    string        // usuários do Samba marcados como administradores do painel
+	SettingsFile  string        // configurações feitas pela tela (domínio, porta 80)
+	ExtraAddr     string        // endereço da porta extra do acesso pelo domínio (":80")
+	Updates       update.Source // versões publicadas (aba Servidor)
 }
 
 // Server é o painel.
@@ -55,6 +57,7 @@ type Server struct {
 	extra     *http.Server // porta 80 (acesso pelo domínio), quando ligada
 	extraErr  string
 	htmxLocal bool
+	upd       updCache
 }
 
 const (
@@ -117,8 +120,8 @@ func New(cfg Config, sys system.System) (*Server, error) {
 	if s.settings, err = loadSettings(cfg.SettingsFile); err != nil {
 		return nil, err
 	}
-	for _, p := range []string{"login", "setup", "dashboard", "shares", "users", "files", "explorer", "account", "settings"} {
-		t, err := template.New("").Funcs(funcs).ParseFS(assets, "templates/layout.html", "templates/"+p+".html")
+	for _, p := range []string{"login", "setup", "dashboard", "shares", "users", "files", "explorer", "account", "settings", "server"} {
+		t, err := template.New("").Funcs(funcs).ParseFS(assets, "templates/layout.html", "templates/"+p+".html", "templates/partials/net_scene.html", "templates/partials/tree.html", "templates/partials/update.html")
 		if err != nil {
 			return nil, err
 		}
@@ -140,6 +143,9 @@ func (s *Server) Handler() http.Handler {
 	static, _ := fs.Sub(assets, "static")
 	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServerFS(static)))
 
+	mux.HandleFunc("GET /favicon.ico", func(w http.ResponseWriter, r *http.Request) {
+		http.ServeFileFS(w, r, assets, "static/favicon.png")
+	})
 	mux.HandleFunc("GET /api/v1/health", s.health)
 	mux.HandleFunc("GET /setup", s.setupPage)
 	mux.HandleFunc("POST /setup", s.setupSubmit)
@@ -153,6 +159,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /files", s.auth(s.explorerPage))
 	mux.Handle("GET /files/summary", s.auth(s.explorerSummary))
 	mux.Handle("GET /files/browse", s.auth(s.filesPage))
+	mux.Handle("GET /files/tree", s.auth(s.filesTree))
 	mux.Handle("GET /files/download", s.auth(s.fileDownload))
 	mux.Handle("GET /account", s.auth(s.accountPage))
 	mux.Handle("POST /account/password", s.auth(s.accountPassword))
@@ -165,7 +172,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /shares/save", s.admin(s.shareSave))
 	mux.Handle("POST /shares/delete", s.admin(s.shareDelete))
 	mux.Handle("GET /shares/stats", s.admin(s.shareStats))
-	mux.Handle("GET /users", s.admin(s.usersPage))
+	mux.Handle("GET /users", s.admin(toUsersTab)) // endereço antigo da tela
 	mux.Handle("GET /users/new", s.admin(s.userNew))
 	mux.Handle("POST /users/new", s.admin(s.userCreate))
 	mux.Handle("GET /users/password", s.admin(s.userPasswordForm))
@@ -173,8 +180,14 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /users/toggle", s.admin(s.userToggle))
 	mux.Handle("POST /users/delete", s.admin(s.userDelete))
 	mux.Handle("POST /users/admin", s.admin(s.userAdmin))
-	mux.Handle("GET /settings", s.admin(s.settingsPage))
-	mux.Handle("POST /settings", s.admin(s.settingsSave))
+	mux.Handle("GET /settings", s.admin(toUsersTab))
+	mux.Handle("GET /settings/users", s.admin(s.usersPage))
+	mux.Handle("GET /settings/domain", s.admin(s.settingsPage))
+	mux.Handle("POST /settings/domain", s.admin(s.settingsSave))
+	mux.Handle("GET /settings/server", s.admin(s.serverPage))
+	mux.Handle("GET /settings/server/check", s.admin(s.serverCheck))
+	mux.Handle("GET /settings/server/status", s.admin(s.serverStatus))
+	mux.Handle("POST /settings/server/update", s.admin(s.serverUpdate))
 	mux.Handle("GET /users/shares", s.admin(s.userSharesForm))
 	mux.Handle("POST /users/shares", s.admin(s.userSharesSave))
 
@@ -303,6 +316,7 @@ func (s *Server) takeFlash(w http.ResponseWriter, r *http.Request) *flash {
 type pageData struct {
 	Title     string
 	Active    string
+	Tab       string // aba das Configurações
 	User      string
 	IsAdmin   bool
 	CSRF      string
@@ -319,6 +333,17 @@ func (s *Server) page(sess *auth.Session, title, active string, data any) pageDa
 		pd.User, pd.CSRF, pd.IsAdmin = sess.User, sess.CSRF, s.isAdmin(sess)
 	}
 	return pd
+}
+
+// settingsTab é page para as abas das Configurações.
+func (s *Server) settingsTab(sess *auth.Session, title, tab string, data any) pageData {
+	pd := s.page(sess, title+" · Configurações", "settings", data)
+	pd.Tab = tab
+	return pd
+}
+
+func toUsersTab(w http.ResponseWriter, r *http.Request, _ *auth.Session) {
+	http.Redirect(w, r, "/settings/users", http.StatusSeeOther)
 }
 
 func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, pd pageData) {

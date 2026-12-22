@@ -1,5 +1,5 @@
 #!/bin/bash
-# Remove o QuasarFiles (o painel). O Samba e os arquivos compartilhados NUNCA são apagados.
+# Remove o Files-SMB (o painel). O Samba e os arquivos compartilhados NUNCA são apagados.
 #
 #   bash /opt/quasarfiles/desinstalar.sh             com terminal: pergunta o modo; sem terminal (Central): --simples
 #   bash /opt/quasarfiles/desinstalar.sh --simples   remove o painel; mantém administrador, configuração e cópias
@@ -34,7 +34,7 @@ if [[ -z "$MODO" && ! -t 0 ]]; then
 fi
 if [[ -z "$MODO" ]]; then
   echo
-  echo "Como deseja remover o QuasarFiles?"
+  echo "Como deseja remover o Files-SMB?"
   echo "  1) Simples  — remove o painel; mantém administrador, configuração e cópias (reinstalar recupera tudo)"
   echo "  2) Completa — remove também os dados do painel (o Samba e os arquivos continuam)"
   read -rp "Escolha [1/2]: " op
@@ -84,6 +84,6 @@ else
 fi
 
 if resumo; then
-  echo; echo "${C_OK}QuasarFiles removido ($MODO). O Samba e os arquivos compartilhados continuam no servidor.${C_0}"; exit 0
+  echo; echo "${C_OK}Files-SMB removido ($MODO). O Samba e os arquivos compartilhados continuam no servidor.${C_0}"; exit 0
 fi
 exit 1

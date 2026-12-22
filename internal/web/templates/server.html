@@ -1,0 +1,11 @@
+{{define "content"}}{{$d := .Data}}
+{{template "settings_head" .}}
+<section class="panel account">
+  <div class="title-row"><h2>Atualização</h2>
+    <span class="tip info" tabindex="0" aria-label="Informações">{{template "icon-info"}}<span class="tip-box" role="tooltip">Baixa a versão publicada no GitHub e roda o atualizar.sh. A versão atual é guardada antes e volta sozinha se a nova não subir. O Samba não é reiniciado: quem está usando as pastas não percebe.</span></span>
+  </div>
+  <p>Versão instalada: <strong>{{$d.Version}}</strong> <span class="muted">({{$d.Commit}}){{if not $d.Built.IsZero}}, gerada em {{data $d.Built}}{{end}}</span></p>
+  {{if not (and $d.Status $d.Status.Running)}}<div id="update-check" hx-get="/settings/server/check" hx-trigger="load">{{template "lazy" "Verificando se há versão nova…"}}</div>{{end}}
+</section>
+{{template "update_status" $d.Status}}
+{{end}}

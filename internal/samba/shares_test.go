@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Kallebe-Assis/QuasarFiles/internal/smbconf"
+	"github.com/Kallebe-Assis/Files-SMB/internal/smbconf"
 )
 
 func TestFromSectionComSinonimos(t *testing.T) {

@@ -1,5 +1,5 @@
 {
-  "name": "QuasarFiles",
+  "name": "Files-SMB",
   "description": "Servidor de arquivos Samba (SMB3) com painel web",
   "package": "release",
   "asset": "*linux-amd64.tar.gz",

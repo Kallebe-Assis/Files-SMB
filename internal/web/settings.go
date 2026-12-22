@@ -14,10 +14,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Kallebe-Assis/QuasarFiles/internal/auth"
+	"github.com/Kallebe-Assis/Files-SMB/internal/auth"
 )
 
-// Configurações → Acesso pelo domínio.
+// Configurações → Domínio.
 // O DNS da rede aponta o nome para o IP do servidor; o painel atende também na porta 80 para o
 // nome abrir sem ":8445". A porta principal (8445) continua: é por ela que a Central confere o painel.
 
@@ -55,7 +55,7 @@ func saveSettings(path string, st Settings) error {
 	return os.Rename(tmp.Name(), path)
 }
 
-// reDomain: nome de rede interna, ex. arquivos.empresa.local ou arquivos.
+// reDomain: nome de rede interna, ex. arquivos.empresa.lan ou arquivos.
 var reDomain = regexp.MustCompile(`^(?i)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$`)
 
 // startExtra abre (ou fecha) a porta extra conforme as configurações. Erro = a porta não abriu.
@@ -142,7 +142,7 @@ func (s *Server) settingsView(st Settings, r *http.Request) settingsData {
 }
 
 func (s *Server) settingsPage(w http.ResponseWriter, r *http.Request, sess *auth.Session) {
-	s.render(w, r, "settings", s.page(sess, "Configurações", "settings", s.settingsView(s.settings, r)))
+	s.render(w, r, "settings", s.settingsTab(sess, "Domínio", "domain", s.settingsView(s.settings, r)))
 }
 
 func (s *Server) settingsSave(w http.ResponseWriter, r *http.Request, sess *auth.Session) {
@@ -152,24 +152,24 @@ func (s *Server) settingsSave(w http.ResponseWriter, r *http.Request, sess *auth
 	}
 	d := s.settingsView(st, r)
 	if st.Domain != "" && (len(st.Domain) > 253 || !reDomain.MatchString(st.Domain)) {
-		d.Errors["domain"] = "Nome inválido. Use letras, números, hífen e pontos (ex.: arquivos.empresa.local)."
-		s.render(w, r, "settings", s.page(sess, "Configurações", "settings", d))
+		d.Errors["domain"] = "Nome inválido. Use letras, números, hífen e pontos (ex.: arquivos.empresa.lan)."
+		s.render(w, r, "settings", s.settingsTab(sess, "Domínio", "domain", d))
 		return
 	}
 	if err := s.startExtra(st.Port80); err != nil {
 		d.Errors["port80"] = "Não foi possível abrir a porta 80: " + err.Error()
 		st.Port80 = false
 		d.Settings.Port80 = false
-		s.render(w, r, "settings", s.page(sess, "Configurações", "settings", d))
+		s.render(w, r, "settings", s.settingsTab(sess, "Domínio", "domain", d))
 		return
 	}
 	if err := saveSettings(s.cfg.SettingsFile, st); err != nil {
 		d.Errors["domain"] = "Não foi possível gravar: " + err.Error()
-		s.render(w, r, "settings", s.page(sess, "Configurações", "settings", d))
+		s.render(w, r, "settings", s.settingsTab(sess, "Domínio", "domain", d))
 		return
 	}
 	s.settings = st
 	log.Printf("configurações: %s salvou domínio=%q porta80=%v", sess.User, st.Domain, st.Port80)
 	s.setFlash(w, "ok", "Configurações salvas.")
-	http.Redirect(w, r, "/settings", http.StatusSeeOther)
+	http.Redirect(w, r, "/settings/domain", http.StatusSeeOther)
 }

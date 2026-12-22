@@ -1,0 +1,21 @@
+{{define "update_check"}}
+{{if .Err}}<div class="alert error">Não foi possível verificar: {{.Err}}</div>
+{{else if .New}}{{$n := index .New 0}}
+<p><span class="st warn">Há uma versão nova:</span> <strong>{{$n.Version}}</strong> <span class="muted">({{$n.Commit}}), publicada em {{data $n.Published}}</span></p>
+<ul class="changes">{{range .New}}<li>{{if gt (len $.New) 1}}<span class="muted">{{.Version}}</span> {{end}}{{.Title}}</li>{{end}}</ul>
+{{else}}<p class="st good">O Files-SMB está atualizado.</p>{{end}}
+<div class="actions">
+  {{if and .New (not .Err)}}<form hx-post="/settings/server/update" hx-confirm="Atualizar o Files-SMB para a versão {{(index .New 0).Version}}? O painel fica alguns segundos fora do ar e você precisará entrar de novo. As pastas de rede continuam funcionando.">
+    <input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn primary" type="submit">Atualizar agora</button></form>{{end}}
+  <button type="button" class="btn" hx-get="/settings/server/check?agora=1" hx-target="#update-check" hx-indicator="#loading">Verificar agora</button>
+</div>
+<p class="hint">Verificado às {{hora .At}}.</p>
+{{end}}
+
+{{define "update_status"}}{{with .}}<section class="panel account" data-update{{if .Running}} data-update-watch="{{.Target}}"{{end}}>
+  {{if .Running}}<h3>Atualizando{{with .Target}} para a versão {{.}}{{end}}</h3>
+  <p class="update-now"><span class="spinner small" aria-hidden="true"></span> <span data-update-note role="status">{{or .Step "Iniciando…"}}</span></p>
+  {{else}}<h3>Última atualização pelo painel</h3>
+  <p class="st-line {{if .OK}}good{{else}}bad{{end}}">{{.Result}}</p>{{with .Detail}}<p class="sub">{{.}}</p>{{end}}{{end}}
+  {{if .Log}}<details{{if and (not .OK) (not .Running)}} open{{end}}><summary>Registro</summary><pre class="log">{{.Log}}</pre></details>{{end}}
+</section>{{end}}{{end}}

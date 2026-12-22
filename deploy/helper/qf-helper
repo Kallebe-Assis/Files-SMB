@@ -1,5 +1,5 @@
 #!/bin/bash
-# qf-helper — o ÚNICO comando que o QuasarFiles pode rodar como root.
+# qf-helper — o ÚNICO comando que o Files-SMB pode rodar como root.
 # Instalado em /opt/quasarfiles/bin/qf-helper (root:root 755) e liberado
 # no sudoers só para o usuário "quasarfiles". Cada ação valida os próprios
 # argumentos: o sudoers não consegue validar parâmetros com segurança.
@@ -14,6 +14,9 @@ BACKUP_DIR=/etc/samba/backups
 KEEP_BACKUPS=10
 SHARE_GROUP=sambashare
 ENV_FILE=/etc/quasarfiles/quasarfiles.env
+REPO_URL=https://github.com/Kallebe-Assis/Files-SMB
+UPD_UNIT=quasarfiles-atualizar
+UPD_LOG=/var/log/quasarfiles/painel-atualizacao.log
 
 QF_ALLOWED_ROOTS="/mnt /srv /data"
 if [ -f "$ENV_FILE" ] && [ "$(stat -c %u "$ENV_FILE")" = 0 ]; then
@@ -25,6 +28,10 @@ die() { echo "$*" >&2; exit 1; }
 
 valid_user() {
 	[[ "${1:-}" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || die "Nome de usuário inválido."
+}
+
+check_release() {
+	[[ "$1" =~ ^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,6}$ && "$2" =~ ^[0-9a-f]{7}$ ]] || die "Versão inválida."
 }
 
 read_password() {
@@ -138,7 +145,7 @@ enable | disable)
 deluser)
 	valid_user "${1:-}"
 	pdbedit -u "$1" >/dev/null 2>&1 && smbpasswd -x "$1" >/dev/null
-	# Só apaga a conta Linux se ela foi criada pelo QuasarFiles.
+	# Só apaga a conta Linux se ela foi criada pelo Files-SMB.
 	if [ "$(getent passwd "$1" | cut -d: -f5)" = quasarfiles ]; then
 		userdel "$1"
 	fi
@@ -173,7 +180,43 @@ mkdir)
 	echo "Pasta pronta: $real"
 	;;
 
+update-start)
+	# Atualiza o painel para uma versão publicada no repositório oficial. O endereço é montado aqui: quem chama
+	# só escolhe versão e commit, e nunca uma versão mais antiga que a instalada.
+	check_release "${1:-}" "${2:-}"
+	cur=$(/opt/quasarfiles/bin/quasarfiles version 2>/dev/null | awk '{print $3}')
+	if [[ "$cur" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+		[ "$cur" != "$1" ] || die "A versão $1 já está instalada."
+		[ "$(printf '%s\n%s\n' "$cur" "$1" | sort -V | tail -n 1)" = "$1" ] || die "A versão $1 é mais antiga que a instalada ($cur)."
+	fi
+	! systemctl is-active --quiet "$UPD_UNIT" || die "Já existe uma atualização em andamento."
+	systemctl reset-failed "$UPD_UNIT" 2>/dev/null || true
+	install -d -m 750 "$(dirname "$UPD_LOG")"
+	# Unidade própria: a atualização para o serviço do painel e não pode morrer junto com ele.
+	systemd-run --quiet --collect --unit="$UPD_UNIT" --description="Files-SMB - atualização pedida pelo painel" \
+		-p "StandardOutput=truncate:$UPD_LOG" /opt/quasarfiles/bin/qf-helper update-run "$1" "$2"
+	echo "Atualização iniciada."
+	;;
+
+update-run)
+	# Só roda dentro da unidade criada pelo update-start.
+	[ -z "${SUDO_USER:-}" ] || die "Use update-start."
+	check_release "${1:-}" "${2:-}"
+	umask 022
+	unset LC_ALL
+	echo "::alvo:: $1"
+	rc=0
+	bash /opt/quasarfiles/atualizar.sh "$REPO_URL/releases/download/build-$2/quasarfiles-$1-linux-amd64.tar.gz" || rc=$?
+	echo "::fim:: $rc"
+	exit "$rc"
+	;;
+
+update-status)
+	if systemctl is-active --quiet "$UPD_UNIT"; then echo "estado=rodando"; else echo "estado=parado"; fi
+	if [ -f "$UPD_LOG" ]; then tail -c 60000 "$UPD_LOG"; fi
+	;;
+
 *)
-	die "Uso: helper {validate|apply|service|listusers|adduser|passwd|auth|enable|disable|deluser|mkdir}"
+	die "Uso: helper {validate|apply|service|listusers|adduser|passwd|auth|enable|disable|deluser|mkdir|update-start|update-status}"
 	;;
 esac

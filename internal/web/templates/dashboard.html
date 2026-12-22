@@ -1,8 +1,8 @@
 {{define "content"}}{{$d := .Data}}
 <div class="page-head">
-  <div>
+  <div class="title-row">
     <h1>Visão geral</h1>
-    <p class="muted">Situação do servidor de arquivos e do armazenamento.</p>
+    <span class="tip info" tabindex="0" aria-label="Informações">{{template "icon-info"}}<span class="tip-box" role="tooltip">Situação do servidor de arquivos e do armazenamento.</span></span>
   </div>
   <div class="actions">{{template "refresh"}}</div>
 </div>

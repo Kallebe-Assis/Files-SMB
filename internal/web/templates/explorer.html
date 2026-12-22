@@ -1,8 +1,8 @@
 {{define "content"}}{{$d := .Data}}
 <div class="page-head">
-  <div>
+  <div class="title-row">
     <h1>Arquivos</h1>
-    <p class="muted">{{if .IsAdmin}}Todos os compartilhamentos.{{else}}Os compartilhamentos que você acessa pela rede.{{end}} Somente leitura: para alterar arquivos, use a pasta de rede.</p>
+    <span class="tip info" tabindex="0" aria-label="Informações">{{template "icon-info"}}<span class="tip-box" role="tooltip">{{if .IsAdmin}}Todos os compartilhamentos.{{else}}Os compartilhamentos que você acessa pela rede.{{end}} Somente leitura: para alterar arquivos, use a pasta de rede.</span></span>
   </div>
   <div class="actions">{{template "refresh"}}</div>
 </div>
@@ -12,10 +12,13 @@
 <form class="panel search" action="/files" method="get" hx-get="/files" hx-target="main" hx-select="main" hx-swap="outerHTML" hx-push-url="true" hx-indicator="#loading">
   <div class="search-main">
     <input type="search" name="q" value="{{$d.Q}}" placeholder="Nome do arquivo ou pasta" aria-label="Pesquisar pelo nome" autocomplete="off">
+    <button class="btn icon-btn" type="button" data-filters-open>{{template "icon-filter"}}<span>Filtros{{if $d.Filters}} ({{$d.Filters}}){{end}}</span></button>
     <button class="btn primary" type="submit">Pesquisar</button>
     {{if $d.Active}}<a class="btn" href="/files">Limpar</a>{{end}}
   </div>
-  <div class="filters">
+  <dialog class="modal filters-dialog" data-filters aria-labelledby="filters-title">
+  <div class="modal-head"><h2 id="filters-title">Filtros</h2><button type="button" class="btn ghost small" data-filters-cancel>Fechar</button></div>
+  <div class="modal-body filters">
     <label>Compartilhamento
       <select name="share">
         <option value="">Todos</option>
@@ -44,11 +47,19 @@
     </label>
     <input type="hidden" name="tz" value="" data-tz>
   </div>
+  <div class="modal-foot">
+    <button type="button" class="btn ghost" data-filters-clear>Limpar filtros</button>
+    <button type="submit" class="btn primary">Aplicar</button>
+  </div>
+  </dialog>
 </form>
 
+<div class="with-tree">
+{{template "tree" $d.Tree}}
+<div class="tree-main">
 {{if $d.Active}}
   {{range $d.Errs}}<div class="alert error">{{.}}</div>{{end}}
-  <h2 class="section-title">{{num $d.Total}} resultado(s){{if $d.Bytes}}, somando {{bytes $d.Bytes}}{{end}}{{if gt $d.Total (len $d.Hits)}} · mostrando os {{len $d.Hits}} primeiros{{end}}</h2>
+  <h2 class="section-title">{{num $d.Total}} resultado(s){{if $d.Share}} em {{$d.Share}}{{with $d.Folder}}/{{.}}{{end}}{{end}}{{if $d.Bytes}}, somando {{bytes $d.Bytes}}{{end}}{{if gt $d.Total (len $d.Hits)}} · mostrando os {{len $d.Hits}} primeiros{{end}}</h2>
   {{if $d.Partial}}<p class="hint">Algum compartilhamento é grande demais para varrer por inteiro: a pesquisa cobriu só uma parte dele.</p>{{end}}
   <section class="panel flush">
     <table>
@@ -72,4 +83,6 @@
 {{else}}
   <div hx-get="/files/summary" hx-trigger="load" hx-swap="outerHTML">{{template "lazy" "Somando os compartilhamentos…"}}</div>
 {{end}}
+</div>
+</div>
 {{end}}

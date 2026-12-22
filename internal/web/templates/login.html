@@ -1,6 +1,7 @@
 {{define "content"}}
+{{template "net_scene"}}
 <form class="card login" method="post" action="/login">
-  <div class="brand big"><img class="brand-logo big" src="/static/logo.png" alt="" width="120" height="90">QuasarFiles</div>
+  <div class="brand big"><img class="brand-full" src="/static/logo-full.jpg" alt="Files-SMB" width="220" height="221"></div>
   <p class="muted">Use o mesmo usuário e senha das pastas de rede.</p>
   {{with .Data.Error}}<div class="alert error" role="alert">{{.}}</div>{{end}}
   <label class="field">Usuário

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Atualiza o QuasarFiles sem perder smb.conf, compartilhamentos, usuários nem configuração.
+# Atualiza o Files-SMB sem perder smb.conf, compartilhamentos, usuários nem configuração.
 #
 # Uso (como root):
 #   bash atualizar.sh                                   # de dentro do pacote novo já extraído (Central NQ)
@@ -66,11 +66,11 @@ init_log atualizar
 [[ "$PKG" != "$APP" ]] || { erro "informe o pacote novo: bash $APP/atualizar.sh <arquivo.tar.gz ou URL>"; exit 1; }
 NOVA="$(tr -d '[:space:]' < "$PKG/VERSION" 2>/dev/null)"
 ATUAL="$("$APP/bin/quasarfiles" version 2>/dev/null | awk '{print $3}')"
-echo "${C_TIT}QuasarFiles — atualização de ${ATUAL:-?} para ${NOVA:-?}${C_0}"
+echo "${C_TIT}Files-SMB — atualização de ${ATUAL:-?} para ${NOVA:-?}${C_0}"
 
 titulo "Conferindo a instalação atual"
-[[ -x "$APP/bin/quasarfiles" && -f "$ENVF" ]] && ok "QuasarFiles instalado em $APP" \
-  || { erro "o QuasarFiles não está instalado neste servidor: use a ação Instalar"; exit 2; }
+[[ -x "$APP/bin/quasarfiles" && -f "$ENVF" ]] && ok "Files-SMB instalado em $APP" \
+  || { erro "o Files-SMB não está instalado neste servidor: use a ação Instalar"; exit 2; }
 PORTA="$(http_port)"
 saudavel "$PORTA" && ok "versão atual saudável" || aviso "a versão atual não está respondendo (a atualização segue; a verificação final dirá se resolveu)"
 LIVRE=$(df -Pm "$APP" | awk 'NR==2 {print $4}')
@@ -161,7 +161,7 @@ trap - INT TERM # versão nova no ar: daqui em diante só verificação
 
 verificar_instalacao "$NOVA"
 if resumo; then
-  echo; echo "${C_OK}QuasarFiles atualizado para $NOVA e verificado.${C_0}"
+  echo; echo "${C_OK}Files-SMB atualizado para $NOVA e verificado.${C_0}"
   exit 0
 fi
 echo "::error:: A versão $NOVA está no ar, mas a verificação apontou erros (acima). Rode: bash $APP/verificar.sh"

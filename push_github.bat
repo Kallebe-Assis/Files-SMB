@@ -2,7 +2,7 @@
 setlocal EnableExtensions
 chcp 65001 >nul
 rem ==========================================================================
-rem  QuasarFiles - envia o codigo para o GitHub (branch main)
+rem  Files-SMB - envia o codigo para o GitHub (branch main)
 rem
 rem  Cada push na main gera uma versao nova: o GitHub Actions (workflow
 rem  "Pacote") compila e publica a Release build-<commit>, e a Central NQ
@@ -12,8 +12,8 @@ rem  Uso: de dois cliques, ou no terminal:
 rem       push_github.bat "mensagem do commit"
 rem ==========================================================================
 
-rem >>> COLE AQUI O LINK DO REPOSITORIO (ex.: https://github.com/Kallebe-Assis/QuasarFiles.git)
-set "REPO_URL=https://github.com/Kallebe-Assis/QuasarFiles.git"
+rem >>> COLE AQUI O LINK DO REPOSITORIO (ex.: https://github.com/Kallebe-Assis/Files-SMB.git)
+set "REPO_URL=https://github.com/Kallebe-Assis/Files-SMB.git"
 
 cd /d "%~dp0"
 
@@ -54,8 +54,8 @@ if not errorlevel 1 (
 
 rem --- commit ---
 set "MSG=%~1"
-if "%MSG%"=="" set /p "MSG=Mensagem do commit (Enter = Atualizacao do QuasarFiles): "
-if "%MSG%"=="" set "MSG=Atualizacao do QuasarFiles"
+if "%MSG%"=="" set /p "MSG=Mensagem do commit (Enter = Atualizacao do Files-SMB): "
+if "%MSG%"=="" set "MSG=Atualizacao do Files-SMB"
 
 git add -A || goto :fim_erro
 git diff --cached --quiet

@@ -1,8 +1,8 @@
 {{define "content"}}{{$d := .Data}}
 <div class="page-head">
-  <div>
+  <div class="title-row">
     <h1>Compartilhamentos</h1>
-    <p class="muted">Pastas publicadas na rede. Toda alteração passa pelo <code>testparm</code> antes de ir para o smb.conf.</p>
+    <span class="tip info" tabindex="0" aria-label="Informações">{{template "icon-info"}}<span class="tip-box" role="tooltip">Pastas publicadas na rede. Toda alteração passa pelo testparm antes de ir para o smb.conf.<br>Pastas permitidas: {{$d.Roots}}</span></span>
   </div>
   <div class="actions">
     {{template "refresh"}}
@@ -14,33 +14,28 @@
 
 <section class="panel flush has-menus">
 {{if $d.Rows}}
-<table>
-  <thead><tr><th>Nome</th><th>Pasta no disco</th><th>Conteúdo</th><th>Acesso</th><th>Status</th><th class="right">Ações</th></tr></thead>
+<table class="lines">
+  <thead><tr><th>Nome</th><th>Pasta no disco</th><th>Conteúdo</th><th>Acesso</th><th>Usuários</th><th>Status</th><th class="right">Ações</th></tr></thead>
   <tbody>
   {{range $d.Rows}}
   <tr>
     <td>
-      {{if eq .Health "ok"}}<a class="strong" href="/files/browse?share={{.Name}}">{{.Name}}</a>{{else}}<strong>{{.Name}}</strong>{{end}}<button type="button" class="copy-icon" data-copy="{{.NetPath}}" title="Copiar o caminho de rede {{.NetPath}}" aria-label="Copiar o caminho de rede">{{template "icon-copy"}}</button>
-      {{with .Comment}}<div class="sub">{{.}}</div>{{end}}
+      <span class="tip">{{if eq .Health "ok"}}<a class="strong" href="/files/browse?share={{.Name}}">{{.Name}}</a>{{else}}<strong>{{.Name}}</strong>{{end}}{{with .Comment}}<span class="tip-box" role="tooltip">{{.}}</span>{{end}}</span><button type="button" class="copy-icon" data-copy="{{.NetPath}}" title="Copiar {{.NetPath}}" aria-label="Copiar o caminho de rede">{{template "icon-copy"}}</button>
     </td>
     <td>
-      <span class="mono">{{.Path}}</span>
-      <div class="sub">
-      {{if eq .Health "ok"}}{{if .SystemDisk}}<span class="st warn" title="A pasta está no disco do sistema do container, não num disco montado.">No disco do sistema</span>{{else}}OK{{end}}
+      <span class="mono path" title="{{.Path}}">{{.Path}}</span>
+      {{if eq .Health "ok"}}{{if .SystemDisk}}<span class="st warn" title="A pasta está no disco do sistema do container, não num disco montado.">No disco do sistema</span>{{else}}<span class="st good">OK</span>{{end}}
       {{else if eq .Health "missing"}}<span class="st warn">Pasta inexistente</span>
-      {{else if eq .Health "denied"}}<span class="st bad" title="O painel (grupo sambashare) não consegue entrar nesta pasta ou numa pasta acima dela.">Sem permissão de acesso</span>
+      {{else if eq .Health "denied"}}<span class="st bad" title="O painel (grupo sambashare) não consegue entrar nesta pasta ou numa pasta acima dela.">Sem permissão</span>
       {{else}}<span class="st bad">Não é pasta</span>{{end}}
-      </div>
     </td>
-    <td>{{if eq .Health "ok"}}<div hx-get="/shares/stats?name={{.Name}}" hx-trigger="load" hx-swap="innerHTML"><span class="muted">calculando…</span></div>{{else}}<span class="muted">—</span>{{end}}</td>
-    <td>
-      {{if .ReadOnly}}Somente leitura{{else}}Leitura e escrita{{end}}
-      <div class="sub">{{if .GuestOK}}Público (convidado){{else if .ValidUsers}}{{join .ValidUsers ", "}}{{else}}Todos os usuários do Samba{{end}}</div>
-    </td>
+    <td>{{if eq .Health "ok"}}<span hx-get="/shares/stats?name={{.Name}}" hx-trigger="load" hx-swap="innerHTML"><span class="muted">calculando…</span></span>{{else}}<span class="muted">—</span>{{end}}</td>
+    <td>{{if .ReadOnly}}Somente leitura{{else}}Leitura e escrita{{end}}</td>
+    <td>{{if .GuestOK}}Público{{else if .ValidUsers}}<span class="tip" tabindex="0">{{len .ValidUsers}} usuário{{if gt (len .ValidUsers) 1}}s{{end}}<span class="tip-box" role="tooltip">{{join .ValidUsers ", "}}</span></span>{{else}}Todos{{end}}</td>
     <td>
       {{if not .Available}}<span class="st off">Desativado</span>
       {{else if not .Browseable}}<span class="st off">Oculto</span>
-      {{else}}<span class="st">Ativo</span>{{end}}
+      {{else}}<span class="st good">Ativo</span>{{end}}
     </td>
     <td class="right">
       <div class="menu">
@@ -66,5 +61,4 @@
 </div>
 {{end}}
 </section>
-<p class="hint">Pastas permitidas: <code>{{$d.Roots}}</code></p>
 {{end}}

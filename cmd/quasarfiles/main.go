@@ -2,7 +2,7 @@
 //
 //	quasarfiles serve [opções]        inicia o painel (padrão)
 //	quasarfiles serve -demo           modo demonstração (não toca no sistema)
-//	quasarfiles version               mostra a versão ("QuasarFiles versão X (commit)")
+//	quasarfiles version               mostra a versão ("Files-SMB versão X (commit)")
 //	quasarfiles set-admin -user NOME  troca o administrador/senha (senha pela entrada padrão)
 //
 // O administrador é criado na tela do primeiro acesso; set-admin serve para recuperar o acesso.
@@ -10,6 +10,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"flag"
 	"fmt"
 	"log"
@@ -20,10 +21,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Kallebe-Assis/QuasarFiles/internal/auth"
-	"github.com/Kallebe-Assis/QuasarFiles/internal/buildinfo"
-	"github.com/Kallebe-Assis/QuasarFiles/internal/system"
-	"github.com/Kallebe-Assis/QuasarFiles/internal/web"
+	"github.com/Kallebe-Assis/Files-SMB/internal/auth"
+	"github.com/Kallebe-Assis/Files-SMB/internal/buildinfo"
+	"github.com/Kallebe-Assis/Files-SMB/internal/system"
+	"github.com/Kallebe-Assis/Files-SMB/internal/update"
+	"github.com/Kallebe-Assis/Files-SMB/internal/web"
 )
 
 func env(k, def string) string {
@@ -43,7 +45,7 @@ func main() {
 	case "serve":
 		serve(args)
 	case "version", "--version":
-		fmt.Printf("QuasarFiles versão %s (%s)\n", buildinfo.Version, buildinfo.Commit)
+		fmt.Printf("Files-SMB versão %s (%s)\n", buildinfo.Version, buildinfo.Commit)
 	case "set-admin":
 		setAdmin(args)
 	default:
@@ -122,6 +124,12 @@ func serve(args []string) {
 	if len(allowed) == 0 {
 		log.Fatal("nenhuma raiz permitida válida em QF_ALLOWED_ROOTS")
 	}
+	updates := update.GitHub(&http.Client{Timeout: 20 * time.Second}, update.API)
+	if *demo {
+		updates = func(context.Context) ([]update.Release, error) {
+			return []update.Release{{Version: "0.1.99", Commit: "abcdef0", Title: "Versão de exemplo do modo demonstração", Published: time.Now().Add(-2 * time.Hour)}}, nil
+		}
+	}
 	srv, err := web.New(web.Config{
 		AllowedRoots:  allowed,
 		SecureCookies: *cert != "",
@@ -130,6 +138,7 @@ func serve(args []string) {
 		AdminsFile:    filepath.Join(*dataDir, "admins.json"),
 		SettingsFile:  filepath.Join(*dataDir, "settings.json"),
 		ExtraAddr:     extraAddr,
+		Updates:       updates,
 	}, sys)
 	if err != nil {
 		log.Fatal(err)
@@ -149,7 +158,7 @@ func serve(args []string) {
 	if *cert != "" {
 		scheme = "https"
 	}
-	log.Printf("QuasarFiles %s em %s://%s (demo=%v)", buildinfo.Version, scheme, *listen, *demo)
+	log.Printf("Files-SMB %s em %s://%s (demo=%v)", buildinfo.Version, scheme, *listen, *demo)
 	if *cert != "" {
 		err = httpSrv.ListenAndServeTLS(*cert, *key)
 	} else {
@@ -158,7 +167,7 @@ func serve(args []string) {
 	log.Fatal(err)
 }
 
-const demoConf = `# smb.conf de demonstração do QuasarFiles
+const demoConf = `# smb.conf de demonstração do Files-SMB
 [global]
    workgroup = WORKGROUP
    server string = Servidor de arquivos
@@ -228,7 +237,7 @@ func demoFiles(fsDir string) error {
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 			return err
 		}
-		line := []byte("Arquivo de exemplo do modo demonstração do QuasarFiles.\n")
+		line := []byte("Arquivo de exemplo do modo demonstração do Files-SMB.\n")
 		data := make([]byte, 0, size)
 		for len(data) < size {
 			data = append(data, line...)

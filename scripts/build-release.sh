@@ -1,5 +1,5 @@
 #!/bin/bash
-# Gera o pacote de instalação do QuasarFiles (na máquina de desenvolvimento — Git Bash no Windows serve — ou no
+# Gera o pacote de instalação do Files-SMB (na máquina de desenvolvimento — Git Bash no Windows serve — ou no
 # GitHub Actions, workflow «Pacote»).
 #
 #   bash scripts/build-release.sh
@@ -22,7 +22,7 @@ COMMIT="$(git rev-parse --short HEAD 2>/dev/null || echo dev)"
 DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 NAME="quasarfiles-$VERSION-linux-amd64"
 OUT="release/$NAME"
-MOD=github.com/Kallebe-Assis/QuasarFiles
+MOD=github.com/Kallebe-Assis/Files-SMB
 
 [[ -s internal/web/static/htmx.min.js ]] || { echo "falta internal/web/static/htmx.min.js (htmx 2.0.4 versionado no repositório)"; exit 1; }
 

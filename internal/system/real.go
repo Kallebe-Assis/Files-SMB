@@ -153,3 +153,17 @@ func (r *Real) CheckPassword(ctx context.Context, name, password string) error {
 	return err
 }
 func (r *Real) MountPoint(path string) string { return mountPoint(path) }
+
+func (r *Real) StartUpdate(ctx context.Context, version, commit string) error {
+	_, err := r.helper(ctx, "", "update-start", version, commit)
+	return err
+}
+
+func (r *Real) UpdateLog(ctx context.Context) (bool, string, error) {
+	out, err := r.helper(ctx, "", "update-status")
+	if err != nil {
+		return false, "", err
+	}
+	state, log, _ := strings.Cut(out, "\n")
+	return state == "estado=rodando", log, nil
+}

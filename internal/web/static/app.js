@@ -113,12 +113,107 @@
     if (b) refresh(b);
   });
 
+  // ---------- Árvore de pastas: abre e fecha; as subpastas são buscadas no primeiro clique ----------
+  document.addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-tree-toggle]");
+    if (!b || b.disabled) return;
+    const kids = b.closest("li").querySelector(":scope > ul");
+    if (b.getAttribute("aria-expanded") === "true") {
+      b.setAttribute("aria-expanded", "false");
+      kids.hidden = true;
+      return;
+    }
+    if (!kids.childElementCount) {
+      b.disabled = true;
+      try {
+        const res = await fetch(b.dataset.treeToggle, { credentials: "same-origin" });
+        if (res.redirected) { location.href = res.url; return; }
+        if (!res.ok) throw new Error(res.status);
+        kids.innerHTML = await res.text();
+      } catch (err) {
+        alert("Não foi possível abrir a pasta.");
+        return;
+      } finally {
+        b.disabled = false;
+      }
+    }
+    b.setAttribute("aria-expanded", "true");
+    kids.hidden = false;
+  });
+
+  // ---------- Atualização pelo painel: acompanha o andamento, inclusive enquanto o painel reinicia ----------
+  let watching = false, voltou = 0;
+  async function watchUpdate() {
+    const el = document.querySelector("[data-update-watch]");
+    if (!el || watching) return;
+    watching = true;
+    const aviso = (t) => { const n = el.querySelector("[data-update-note]"); if (n) n.textContent = t; };
+    try {
+      const res = await fetch("/settings/server/status", { credentials: "same-origin" });
+      if (!res.redirected && res.ok) {
+        const pre = el.querySelector("details");
+        const aberto = pre && pre.open;
+        el.outerHTML = await res.text();
+        if (!document.querySelector("[data-update-watch]")) { location.reload(); return; } // terminou sem reiniciar o painel
+        const novo = document.querySelector("[data-update] details");
+        if (novo && aberto) novo.open = true;
+        voltou = 0;
+        return;
+      }
+      if (!res.redirected) throw new Error(res.status);
+      // O painel reiniciou e a sessão acabou: espera ficar estável antes de concluir.
+      const h = await (await fetch("/api/v1/health")).json();
+      voltou++;
+      if (voltou < 5) { aviso("O painel voltou. Conferindo…"); return; }
+      const certo = h.version === el.dataset.updateWatch;
+      el.removeAttribute("data-update-watch");
+      el.innerHTML = "<h3></h3><p class=\"muted\"></p><a class=\"btn primary\" href=\"/login\">Entrar de novo</a>";
+      el.querySelector("h3").textContent = certo ? "Files-SMB atualizado para a versão " + h.version : "A atualização não foi concluída";
+      el.querySelector("p").textContent = certo ? "O painel reiniciou, por isso é preciso entrar de novo." : "A versão " + h.version + " continua instalada. Entre de novo para ver o registro nesta aba.";
+    } catch (err) {
+      voltou = 0;
+      aviso("O painel está reiniciando…");
+    } finally {
+      watching = false;
+    }
+  }
+  setInterval(watchUpdate, 2000);
+
   // ---------- Menu de três pontos ----------
   document.addEventListener("click", (e) => {
     const toggle = e.target.closest("[data-menu]");
     document.querySelectorAll(".menu.open").forEach((m) => { if (!toggle || m !== toggle.parentElement) m.classList.remove("open"); });
     if (toggle) { toggle.parentElement.classList.toggle("open"); e.stopPropagation(); }
   });
+
+  // ---------- Modal de filtros da pesquisa (fechar sem aplicar desfaz o que foi mexido) ----------
+  const campos = (dlg) => [...dlg.querySelectorAll("select, input:not([type=hidden])")];
+  const setCampo = (c, v) => { c.value = v; c.dispatchEvent(new Event("change", { bubbles: true })); };
+  let antes = null;
+  function cancelFilters(dlg) {
+    if (antes) campos(dlg).forEach((c, i) => setCampo(c, antes[i]));
+    antes = null;
+    if (dlg.open) dlg.close();
+  }
+  document.addEventListener("click", (e) => {
+    const t = e.target;
+    if (t.closest("[data-filters-open]")) {
+      const dlg = document.querySelector("[data-filters]");
+      antes = campos(dlg).map((c) => c.value);
+      dlg.showModal();
+    } else if (t.matches("[data-filters]") || t.closest("[data-filters-cancel]")) {
+      cancelFilters(t.closest("[data-filters]"));
+    } else if (t.closest("[data-filters-clear]")) {
+      campos(t.closest("[data-filters]")).forEach((c) => setCampo(c, c.name === "ordem" ? "nome" : ""));
+    }
+  });
+  document.addEventListener("cancel", (e) => { // tecla Esc
+    if (e.target.matches("[data-filters]")) cancelFilters(e.target);
+  }, true);
+  document.addEventListener("submit", (e) => {
+    const dlg = e.target.querySelector("[data-filters]");
+    if (dlg && dlg.open) { antes = null; dlg.close(); }
+  }, true);
 
   // ---------- Filtro de período da pesquisa ----------
   document.addEventListener("change", (e) => {
@@ -129,7 +224,7 @@
 
   document.addEventListener("DOMContentLoaded", () => localTimes(document));
   if (document.readyState !== "loading") localTimes(document);
-  document.body.addEventListener("htmx:afterSettle", (e) => localTimes(e.detail.elt || document));
+  document.body.addEventListener("htmx:afterSettle", (e) => localTimes(document));
 
   // Erros de rede/servidor viram aviso em vez de clique "sem efeito".
   document.body.addEventListener('htmx:responseError', (e) => {

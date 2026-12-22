@@ -1,8 +1,9 @@
 {{define "content"}}{{$d := .Data}}
+{{template "settings_head" .}}
 <div class="page-head">
-  <div>
-    <h1>Usuários do Samba</h1>
-    <p class="muted">Contas usadas nas pastas de rede e no login deste painel. São criadas sem acesso SSH.</p>
+  <div class="title-row">
+    <h2>Usuários do Samba</h2>
+    <span class="tip info" tabindex="0" aria-label="Informações">{{template "icon-info"}}<span class="tip-box" role="tooltip">Contas usadas nas pastas de rede e no login deste painel. São criadas sem acesso SSH.</span></span>
   </div>
   <div class="actions">
     {{template "refresh"}}

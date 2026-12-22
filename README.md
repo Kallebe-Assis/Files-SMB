@@ -1,18 +1,22 @@
-# QuasarFiles
+# Files-SMB
 
 Servidor de arquivos **Samba (SMB3)** com painel web leve para LXC Debian 12.
 Go + HTMX, binário único, sem banco de dados: o `smb.conf` e o `pdbedit` são a fonte da verdade.
 Instalado, atualizado e removido pela **Central NQ**, seguindo o contrato (`Samba Linux/01-contrato-central.md`).
 
+> O sistema se chamava QuasarFiles. Só o nome visível e o repositório mudaram: a pasta `/opt/quasarfiles`, o serviço,
+> o usuário Linux e o nome do pacote continuam `quasarfiles`, para as instalações existentes atualizarem sem migração.
+
 ## O painel (Fase 1)
 
-- **Quem entra:** o administrador criado no 1º acesso e qualquer usuário do Samba (mesmo usuário e senha das pastas de rede; o `qf-helper auth` confere a senha com o `smbclient`). Usuários do Samba marcados como administradores na aba Usuários também administram; os demais só veem a Visão geral e os arquivos das pastas que acessam pela rede.
+- **Quem entra:** o administrador criado no 1º acesso e qualquer usuário do Samba (mesmo usuário e senha das pastas de rede; o `qf-helper auth` confere a senha com o `smbclient`). Usuários do Samba marcados como administradores em Configurações → Usuários também administram; os demais só veem a Visão geral e os arquivos das pastas que acessam pela rede.
 - **Visão geral:** status do Samba, protocolo mínimo, armazenamento por disco (gráfico de ocupação e barra por compartilhamento) e espaço por tipo de arquivo. Administradores também iniciam, param, reiniciam e recarregam o serviço.
-- **Arquivos:** visão de todos os compartilhamentos (tamanho, quantidade, última alteração, alterados recentemente, maiores arquivos), pesquisa por nome (sem diferença de acento e maiúsculas) com filtros por compartilhamento, pasta, arquivo/pasta, tipo, tamanho e data, navegação pelas pastas e download. Somente leitura; o acesso usa `os.Root`, que não deixa sair da pasta do compartilhamento, e cada login, download e troca de senha fica no `journalctl -u quasarfiles`. O índice de cada compartilhamento fica 60 s em cache (até 300 mil itens).
+- **Arquivos:** visão de todos os compartilhamentos (tamanho, quantidade, última alteração, alterados recentemente, maiores arquivos), pesquisa por nome (sem diferença de acento e maiúsculas) com filtros (num modal) por compartilhamento, pasta, arquivo/pasta, tipo, tamanho e data, árvore de pastas desde a raiz (só as pastas que a pessoa pode ver), navegação e download. Somente leitura; o acesso usa `os.Root`, que não deixa sair da pasta do compartilhamento, e cada login, download e troca de senha fica no `journalctl -u quasarfiles`. O índice de cada compartilhamento fica 60 s em cache (até 300 mil itens).
 - **Compartilhamentos** (administradores): criar, editar e excluir pastas, com estado da pasta (OK, inexistente, sem permissão, no disco do sistema), tamanho e quantidade de arquivos e cópia do caminho de rede.
-- **Usuários** (administradores): criar (conta Linux sem shell + Samba) já escolhendo as pastas, alterar as pastas de cada usuário, trocar a senha, tornar administrador, bloquear e remover.
+- **Configurações → Usuários** (administradores): criar (conta Linux sem shell + Samba) já escolhendo as pastas, alterar as pastas de cada usuário, trocar a senha, tornar administrador, bloquear e remover.
 - **Minha conta:** cada um troca a própria senha. Para usuário do Samba, é a mesma senha das pastas de rede.
-- **Configurações → Acesso pelo domínio** (administradores): nome usado no DNS da rede e opção de atender também na porta 80 (HTTP), para o painel abrir em `http://nome` sem a porta. Liga e desliga sem reiniciar; fica em `/var/lib/quasarfiles/settings.json`. A porta principal (8445) continua, porque é por ela que a Central confere o painel. O serviço tem `CAP_NET_BIND_SERVICE` só para isso.
+- **Configurações → Domínio** (administradores): nome usado no DNS da rede e opção de atender também na porta 80 (HTTP), para o painel abrir em `http://nome` sem a porta. Liga e desliga sem reiniciar; fica em `/var/lib/quasarfiles/settings.json`. A porta principal (8445) continua, porque é por ela que a Central confere o painel. O serviço tem `CAP_NET_BIND_SERVICE` só para isso.
+- **Configurações → Servidor** (administradores): mostra a versão instalada, consulta no GitHub se há versão nova e atualiza pelo próprio painel (ver «Atualizar pelo painel»).
 - **Atualizar:** toda tela tem o botão Atualizar, que recalcula os dados (inclusive os tamanhos) com um indicador de carregamento.
 - **Validar e salvar:** toda alteração é gravada num arquivo temporário e validada com `testparm -s`. Depois o `smb.conf` atual vai para `/etc/samba/backups/` (ficam os 10 mais recentes), o novo é instalado e o `smbcontrol all reload-config` é executado, sem derrubar sessões.
 - **1º acesso:** a primeira tela cria o administrador do painel e depois some. Para recuperar o acesso, rode no servidor:
@@ -26,6 +30,15 @@ Instalado, atualizado e removido pela **Central NQ**, seguindo o contrato (`Samb
 | Instalar | `instalar.sh` | Instala samba/sudo/curl, cria o usuário `quasarfiles`, o helper, o sudoers e o serviço. Num Samba recém-instalado, liga SMB3 como mínimo. Porta: `--porta`, depois `NQ_PORT`, depois 8445. |
 | Atualizar | `atualizar.sh` | Salva a versão atual, troca, espera o `/api/v1/health` e **volta sozinho** se não subir. Não reinicia o Samba. |
 | Desinstalar | `desinstalar.sh` | Sem terminal: `--simples`, que remove só o painel. `--completa` (em `uninstall_args`) apaga também os dados do painel. **O Samba, o smb.conf, os shares, os arquivos e os usuários nunca são apagados.** |
+
+### Atualizar pelo painel
+
+Em Configurações → Servidor, *Atualizar agora* pede a versão mais nova ao `qf-helper update-start`. O helper roda como root e:
+- monta o endereço do pacote sozinho (sempre a Release `build-<commit>` deste repositório, por HTTPS) e recusa versão igual ou mais antiga;
+- roda o mesmo `/opt/quasarfiles/atualizar.sh` numa unidade própria do systemd (`quasarfiles-atualizar`), que continua enquanto o painel reinicia;
+- grava a saída em `/var/log/quasarfiles/painel-atualizacao.log`, mostrada na aba.
+
+O repositório precisa ser público e o servidor precisa de acesso à internet. A Central não fica sabendo dessa atualização: ela segue mostrando a última versão que ela mesma instalou, até o próximo *Atualizar* por lá.
 
 O contrato é seguido em todos os scripts:
 - Marcadores `::step:: ::ok:: ::info:: ::error::` quando há `NQ_ACTION` ou não há terminal.
@@ -106,6 +119,7 @@ internal/smbconf/    leitor/escritor do smb.conf (preserva comentários e ordem)
 internal/samba/      modelo de compartilhamento + validação
 internal/system/     chamadas ao helper (Real) e simulação (Fake)
 internal/auth/       senha, admin do 1º acesso, sessões, limite de tentativas
+internal/update/     versões publicadas no GitHub (consulta)
 internal/web/        rotas, templates e estáticos (htmx 2.0.4 versionado, embutidos no binário)
 deploy/              helper, sudoers, unidade systemd
 scripts/             instalar, atualizar, desinstalar, verificar, lib, build-release

@@ -1,4 +1,4 @@
-# Pacote de instalação do QuasarFiles (o mesmo que scripts/build-release.sh gera na sua máquina).
+# Pacote de instalação do Files-SMB (o mesmo que scripts/build-release.sh gera na sua máquina).
 #
 # Mesmo padrão do QuasarLogs: a cada push na main o GitHub compila o pacote e anexa a uma Release
 # "build-<commit>"; a Central NQ (tela Projetos) transforma cada commit numa versão e, ao instalar/atualizar,
@@ -48,7 +48,7 @@ jobs:
           [ -s "$PKG" ] || { echo "pacote não gerado"; exit 1; }
           SHORT="${GITHUB_SHA::7}"
           if [[ "$GITHUB_REF" == refs/tags/* ]]; then
-            TAG="$GITHUB_REF_NAME"; TITLE="QuasarFiles $TAG"; EXTRA="--latest"
+            TAG="$GITHUB_REF_NAME"; TITLE="Files-SMB $TAG"; EXTRA="--latest"
           else
             TAG="build-$SHORT"; TITLE="Build $SHORT"; EXTRA="--prerelease"
           fi

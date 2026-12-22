@@ -44,6 +44,10 @@ type System interface {
 	DiskUsage(path string) (total, free uint64, err error)
 	// MountPoint é onde o disco que contém path está montado ("/" = disco do sistema; "" = desconhecido).
 	MountPoint(path string) string
+	// StartUpdate dispara o atualizar.sh (como root, fora do serviço do painel) para a versão publicada.
+	StartUpdate(ctx context.Context, version, commit string) error
+	// UpdateLog devolve se há atualização rodando e a saída da última feita pelo painel ("" = nenhuma).
+	UpdateLog(ctx context.Context) (running bool, log string, err error)
 }
 
 // CommandError carrega a saída do comando que falhou.

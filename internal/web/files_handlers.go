@@ -15,10 +15,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Kallebe-Assis/QuasarFiles/internal/auth"
-	"github.com/Kallebe-Assis/QuasarFiles/internal/files"
-	"github.com/Kallebe-Assis/QuasarFiles/internal/samba"
-	"github.com/Kallebe-Assis/QuasarFiles/internal/system"
+	"github.com/Kallebe-Assis/Files-SMB/internal/auth"
+	"github.com/Kallebe-Assis/Files-SMB/internal/files"
+	"github.com/Kallebe-Assis/Files-SMB/internal/samba"
+	"github.com/Kallebe-Assis/Files-SMB/internal/system"
 )
 
 // Arquivos: navegação (somente leitura), download, pesquisa e resumos.
@@ -176,6 +176,7 @@ type filesData struct {
 	Parent  string
 	HasUp   bool
 	Err     string
+	Tree    []treeNode
 }
 
 func (s *Server) filesPage(w http.ResponseWriter, r *http.Request, sess *auth.Session) {
@@ -215,6 +216,9 @@ func (s *Server) filesPage(w http.ResponseWriter, r *http.Request, sess *auth.Se
 				d.Parent = parent
 			}
 		}
+	}
+	if shares, err := s.visibleShares(ctx, sess); err == nil {
+		d.Tree = s.tree(shares, sh.Name, d.Rel)
 	}
 	s.render(w, r, "files", s.page(sess, title, "files", d))
 }
@@ -306,12 +310,14 @@ type explorerData struct {
 	Q, Share, Folder, What, Kind, Size, When, Sort string
 	De, Ate                                        string
 	Active                                         bool
+	Filters                                        int // quantos filtros estão ligados (número no botão)
 	Hits                                           []hit
 	Total                                          int
 	Bytes                                          int64
 	Partial                                        bool
 	Errs                                           []string
 	Err                                            string
+	Tree                                           []treeNode
 }
 
 func pick(v string, opts []option) string {
@@ -408,6 +414,11 @@ func (s *Server) explorerPage(w http.ResponseWriter, r *http.Request, sess *auth
 		}
 	}
 	d.Active = fq.Active() || d.Share != ""
+	for _, f := range []string{d.Share, d.Folder, d.What, d.Kind, d.Size, d.When} {
+		if f != "" {
+			d.Filters++
+		}
+	}
 
 	if d.Active {
 		for _, sh := range shares {
@@ -438,6 +449,7 @@ func (s *Server) explorerPage(w http.ResponseWriter, r *http.Request, sess *auth
 			d.Hits = d.Hits[:maxHits]
 		}
 	}
+	d.Tree = s.tree(shares, "", "")
 	s.render(w, r, "explorer", s.page(sess, "Arquivos", "files", d))
 }
 
