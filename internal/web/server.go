@@ -58,6 +58,7 @@ type Server struct {
 	extraErr  string
 	htmxLocal bool
 	upd       updCache
+	zips      chan struct{} // vagas para baixar pastas em zip
 }
 
 const (
@@ -79,8 +80,10 @@ var funcs = template.FuncMap{
 		}
 		return "—"
 	},
-	"num":  milhar,
-	"kind": files.KindLabel,
+	"num":    milhar,
+	"kind":   files.KindLabel,
+	"baixar": func(share, rel string) string { return hit{Share: share, Item: files.Item{Rel: rel}}.Link() },
+	"pasta":  func(share, rel string) folderRef { return folderRef{share, rel} },
 	// data e hora viram <time>: o app.js mostra no fuso do navegador (o servidor costuma estar em UTC).
 	"data": func(t time.Time) template.HTML { return quando(t, "data") },
 	"hora": func(t time.Time) template.HTML { return quando(t, "hora") },
@@ -111,6 +114,7 @@ func New(cfg Config, sys system.System) (*Server, error) {
 		limiter:  auth.NewLimiter(5, time.Minute),
 		pages:    map[string]*template.Template{},
 		idx:      map[string]*idxCache{},
+		zips:     make(chan struct{}, maxZips),
 	}
 	admins, err := auth.LoadAdmins(cfg.AdminsFile)
 	if err != nil {
@@ -121,7 +125,7 @@ func New(cfg Config, sys system.System) (*Server, error) {
 		return nil, err
 	}
 	for _, p := range []string{"login", "setup", "dashboard", "shares", "users", "files", "explorer", "account", "settings", "server"} {
-		t, err := template.New("").Funcs(funcs).ParseFS(assets, "templates/layout.html", "templates/"+p+".html", "templates/partials/net_scene.html", "templates/partials/tree.html", "templates/partials/update.html")
+		t, err := template.New("").Funcs(funcs).ParseFS(assets, "templates/layout.html", "templates/"+p+".html", "templates/partials/net_scene.html", "templates/partials/tree.html", "templates/partials/update.html", "templates/partials/files_ui.html")
 		if err != nil {
 			return nil, err
 		}
@@ -161,6 +165,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /files/browse", s.auth(s.filesPage))
 	mux.Handle("GET /files/tree", s.auth(s.filesTree))
 	mux.Handle("GET /files/download", s.auth(s.fileDownload))
+	mux.Handle("GET /files/zip", s.auth(s.folderZip))
 	mux.Handle("GET /account", s.auth(s.accountPage))
 	mux.Handle("POST /account/password", s.auth(s.accountPassword))
 

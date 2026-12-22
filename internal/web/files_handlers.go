@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"io/fs"
-	"log"
-	"mime"
 	"net/http"
 	"net/url"
 	"path"
@@ -177,6 +175,7 @@ type filesData struct {
 	HasUp   bool
 	Err     string
 	Tree    []treeNode
+	Cols    []sortCol
 }
 
 func (s *Server) filesPage(w http.ResponseWriter, r *http.Request, sess *auth.Session) {
@@ -190,7 +189,9 @@ func (s *Server) filesPage(w http.ResponseWriter, r *http.Request, sess *auth.Se
 		title = "Arquivos · " + sh.Name
 	}
 	if root != "" {
-		l, err := files.List(root, q.Get("path"))
+		key, desc := sortBy(q, entryCols)
+		d.Cols = sortHeads("/files/browse", q, entryCols, key, desc, "file-list", true)
+		l, err := files.ListSorted(root, q.Get("path"), key, desc)
 		switch {
 		case errors.Is(err, files.ErrInvalidPath):
 			d.Err = "Caminho inválido."
@@ -221,32 +222,6 @@ func (s *Server) filesPage(w http.ResponseWriter, r *http.Request, sess *auth.Se
 		d.Tree = s.tree(shares, sh.Name, d.Rel)
 	}
 	s.render(w, r, "files", s.page(sess, title, "files", d))
-}
-
-func (s *Server) fileDownload(w http.ResponseWriter, r *http.Request, sess *auth.Session) {
-	ctx, cancel := ctxFor(r)
-	defer cancel()
-	q := r.URL.Query()
-	sh, root, msg := s.shareRoot(ctx, sess, q.Get("share"))
-	if root == "" {
-		http.Error(w, msg, http.StatusNotFound)
-		return
-	}
-	f, st, err := files.Open(root, q.Get("path"))
-	if err != nil {
-		code := http.StatusNotFound
-		if errors.Is(err, fs.ErrPermission) {
-			code = http.StatusForbidden
-		}
-		http.Error(w, "Não foi possível abrir o arquivo.", code)
-		return
-	}
-	defer f.Close()
-	log.Printf("download: %s baixou %s/%s (%d bytes) de %s", sess.User, sh.Name, q.Get("path"), st.Size(), clientIP(r))
-	w.Header().Set("Content-Type", "application/octet-stream")
-	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": st.Name()}))
-	w.Header().Set("Cache-Control", "private, no-store")
-	http.ServeContent(w, r, st.Name(), st.ModTime(), f)
 }
 
 // ---------- Resumo de um compartilhamento (aba Compartilhamentos) ----------
@@ -298,26 +273,27 @@ var (
 	sizeOptions = []option{{"", "Qualquer tamanho"}, {"p", "Até 1 MB"}, {"m", "1 MB a 100 MB"}, {"g", "100 MB a 1 GB"}, {"gg", "Mais de 1 GB"}}
 	whenOptions = []option{{"", "Qualquer data"}, {"hoje", "Hoje"}, {"7d", "Últimos 7 dias"}, {"30d", "Últimos 30 dias"}, {"12m", "Últimos 12 meses"}, {"antigo", "Há mais de 1 ano"}, {"periodo", "Período (de/até)"}}
 	whatOptions = []option{{"", "Arquivos e pastas"}, {"arquivos", "Só arquivos"}, {"pastas", "Só pastas"}}
-	sortOptions = []option{{"nome", "Nome"}, {"data", "Mais recentes"}, {"tamanho", "Maiores"}}
 )
 
 const maxHits = 500
 
 type explorerData struct {
-	Shares                                         []samba.Share
-	Kinds                                          []option
-	SizeOpts, WhenOpts, WhatOpts, SortOpts         []option
-	Q, Share, Folder, What, Kind, Size, When, Sort string
-	De, Ate                                        string
-	Active                                         bool
-	Filters                                        int // quantos filtros estão ligados (número no botão)
-	Hits                                           []hit
-	Total                                          int
-	Bytes                                          int64
-	Partial                                        bool
-	Errs                                           []string
-	Err                                            string
-	Tree                                           []treeNode
+	Shares                                   []samba.Share
+	Kinds                                    []option
+	SizeOpts, WhenOpts, WhatOpts             []option
+	Q, Share, Folder, What, Kind, Size, When string
+	Sort, Dir                                string // ordem em uso, mantida ao pesquisar de novo
+	Cols                                     []sortCol
+	De, Ate                                  string
+	Active                                   bool
+	Filters                                  int // quantos filtros estão ligados (número no botão)
+	Hits                                     []hit
+	Total                                    int
+	Bytes                                    int64
+	Partial                                  bool
+	Errs                                     []string
+	Err                                      string
+	Tree                                     []treeNode
 }
 
 func pick(v string, opts []option) string {
@@ -342,7 +318,7 @@ func (s *Server) explorerPage(w http.ResponseWriter, r *http.Request, sess *auth
 	ctx, cancel := ctxFor(r)
 	defer cancel()
 	v := r.URL.Query()
-	d := explorerData{SizeOpts: sizeOptions, WhenOpts: whenOptions, WhatOpts: whatOptions, SortOpts: sortOptions}
+	d := explorerData{SizeOpts: sizeOptions, WhenOpts: whenOptions, WhatOpts: whatOptions}
 	for _, k := range files.Kinds {
 		d.Kinds = append(d.Kinds, option{k.ID, k.Label})
 	}
@@ -357,10 +333,9 @@ func (s *Server) explorerPage(w http.ResponseWriter, r *http.Request, sess *auth
 		q = string([]rune(q)[:200])
 	}
 	d.Q, d.What, d.Size, d.When = q, pick(v.Get("tipo"), whatOptions), pick(v.Get("tam"), sizeOptions), pick(v.Get("quando"), whenOptions)
-	d.Sort = pick(v.Get("ordem"), sortOptions)
-	if d.Sort == "" {
-		d.Sort = "nome"
-	}
+	key, desc := sortBy(v, hitCols)
+	d.Sort, d.Dir = key, map[bool]string{true: "desc", false: "asc"}[desc]
+	d.Cols = sortHeads("/files", v, hitCols, key, desc, "file-list", true)
 	for _, k := range files.Kinds {
 		if v.Get("cat") == k.ID {
 			d.Kind = k.ID
@@ -444,7 +419,7 @@ func (s *Server) explorerPage(w http.ResponseWriter, r *http.Request, sess *auth
 				}
 			}
 		}
-		sort.SliceStable(d.Hits, func(i, j int) bool { return files.Less(d.Hits[i].Item, d.Hits[j].Item, d.Sort) })
+		sortHits(d.Hits, key, desc)
 		if len(d.Hits) > maxHits {
 			d.Hits = d.Hits[:maxHits]
 		}
@@ -466,6 +441,7 @@ type summaryData struct {
 	Shares  []shareSummary
 	Recent  []hit
 	Biggest []hit
+	Cols    []sortCol
 	Files   int64
 	Bytes   int64
 }
@@ -508,6 +484,9 @@ func (s *Server) explorerSummary(w http.ResponseWriter, r *http.Request, sess *a
 		}
 		d.Shares = append(d.Shares, row)
 	}
+	key, desc := sortBy(r.URL.Query(), shareCols)
+	d.Cols = sortHeads("/files/summary", nil, shareCols, key, desc, "share-list", false)
+	sortShares(d.Shares, key, desc)
 	top := func(by string, n int) []hit {
 		c := make([]hit, len(all))
 		copy(c, all)

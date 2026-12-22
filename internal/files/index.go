@@ -24,6 +24,9 @@ type Item struct {
 // Name é o último pedaço do caminho.
 func (it Item) Name() string { return path.Base(it.Rel) }
 
+// Key é o nome sem acento e em minúsculas (pesquisa e ordem alfabética).
+func (it Item) Key() string { return it.key }
+
 // Folder é a pasta onde o item está ("" = raiz do compartilhamento).
 func (it Item) Folder() string {
 	if d := path.Dir(it.Rel); d != "." {

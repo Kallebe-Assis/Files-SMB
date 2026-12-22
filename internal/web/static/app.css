@@ -369,3 +369,21 @@ button.tree-toggle { cursor: pointer; }
 .tree-name { flex: 1; min-width: 0; padding: .2rem .3rem .2rem 0; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tree-ico { vertical-align: -2px; margin-right: .4rem; color: var(--accent); opacity: .8; }
 @media (max-width: 900px) { .with-tree { grid-template-columns: minmax(0, 1fr); } .tree { position: static; max-height: 240px; } }
+
+/* ---------- Aba Arquivos: tela larga, colunas ordenáveis, nomes longos ---------- */
+.container.wide { max-width: 2200px; }
+.container.wide .with-tree { grid-template-columns: 270px minmax(0, 1fr); }
+.t-files td { white-space: nowrap; vertical-align: middle; }
+.t-files .name { width: 100%; max-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.t-files .name .sub { overflow: hidden; text-overflow: ellipsis; }
+.t-files .loc { max-width: 22vw; overflow: hidden; text-overflow: ellipsis; }
+.sort { display: inline-flex; align-items: center; gap: .3rem; padding: 0; border: 0; background: none; color: inherit; font: inherit; white-space: nowrap; cursor: pointer; }
+.sort:hover { color: var(--text); }
+.sort svg { opacity: 0; transition: transform .15s; }
+.sort:hover svg { opacity: .5; }
+th[aria-sort] .sort { color: var(--text); }
+th[aria-sort] .sort svg { opacity: 1; }
+th[aria-sort="descending"] .sort svg { transform: rotate(180deg); }
+.search-main .icon-only, .actions .icon-only { padding: .45rem .6rem; }
+.grid-2 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+@media (max-width: 900px) { .container.wide .with-tree, .grid-2 { grid-template-columns: minmax(0, 1fr); } .t-files .opt { display: none; } }

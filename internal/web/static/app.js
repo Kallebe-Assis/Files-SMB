@@ -87,22 +87,49 @@
 
   // ---------- Botão Atualizar: recarrega a tela, com o spinner visível por pelo menos 1 s ----------
   const loading = () => document.getElementById("loading");
+  const espera = (ms) => new Promise((r) => setTimeout(r, ms));
+  // Busca a tela de novo. Uma conexão que caiu (rede, painel reiniciando) é tentada mais duas vezes.
+  async function buscarTela() {
+    for (let i = 1; ; i++) {
+      const ctl = new AbortController();
+      const prazo = setTimeout(() => ctl.abort(), 40000);
+      try {
+        const res = await fetch(location.href, { headers: { "X-QF-Refresh": "1" }, credentials: "same-origin", cache: "no-store", signal: ctl.signal });
+        return { res, texto: await res.text() };
+      } catch (e) {
+        console.warn("Atualizar: tentativa " + i + " falhou:", e);
+        if (i === 3 || ctl.signal.aborted) throw e;
+        await espera(1000 * i);
+      } finally {
+        clearTimeout(prazo);
+      }
+    }
+  }
+  function avisoTela(texto) {
+    const main = document.querySelector("main");
+    main.querySelectorAll("[data-refresh-error]").forEach((n) => n.remove());
+    if (!texto) return;
+    const div = document.createElement("div");
+    div.className = "alert error";
+    div.setAttribute("role", "alert");
+    div.setAttribute("data-refresh-error", "");
+    div.textContent = texto;
+    main.prepend(div);
+  }
   async function refresh(btn) {
     const ov = loading();
     ov.classList.add("show");
     btn.disabled = true;
-    const minimo = new Promise((r) => setTimeout(r, 1000));
     try {
-      const [res] = await Promise.all([fetch(location.href, { headers: { "X-QF-Refresh": "1" }, credentials: "same-origin" }), minimo]);
+      const [{ res, texto }] = await Promise.all([buscarTela(), espera(1000)]);
       if (res.redirected && !res.url.startsWith(location.origin + location.pathname)) { location.href = res.url; return; }
-      const doc = new DOMParser().parseFromString(await res.text(), "text/html");
-      const novo = doc.querySelector("main"), atual = document.querySelector("main");
-      if (!novo || !atual) { location.reload(); return; }
+      const novo = new DOMParser().parseFromString(texto, "text/html").querySelector("main"), atual = document.querySelector("main");
+      if (!res.ok || !novo || !atual) { avisoTela("O painel respondeu com erro (" + res.status + "). Os dados abaixo são os de antes."); return; }
       atual.innerHTML = novo.innerHTML;
       if (window.htmx) window.htmx.process(atual);
       localTimes(atual);
     } catch (e) {
-      alert("Sem conexão com o painel.");
+      avisoTela(e.name === "AbortError" ? "O painel demorou demais para responder. Tente de novo." : "O painel não respondeu depois de 3 tentativas. Confira a rede ou se ele está reiniciando. Os dados abaixo são os de antes.");
     } finally {
       ov.classList.remove("show");
       btn.disabled = false;

@@ -5,7 +5,8 @@
     <span class="tip info" tabindex="0" aria-label="Informações">{{template "icon-info"}}<span class="tip-box" role="tooltip">{{with $d.Share.Path}}{{.}}<br>{{end}}Somente leitura: para alterar arquivos, use a pasta de rede.</span></span>
   </div>
   <div class="actions">
-    {{template "refresh"}}
+    {{template "refresh_icon"}}
+    {{if and $d.Share.Name (not $d.Err)}}<a class="btn icon-only" href="{{(pasta $d.Share.Name $d.Rel).Zip}}" title="Baixar esta pasta (.zip)" aria-label="Baixar esta pasta">{{template "icon-download"}}</a>{{end}}
     {{if $d.Share.Name}}<a class="btn" href="/files?share={{$d.Share.Name}}{{if $d.Rel}}&amp;pasta={{$d.Rel}}{{end}}">Pesquisar nesta pasta</a>{{end}}
     <a class="btn" href="/files">Todos os arquivos</a>
   </div>
@@ -21,27 +22,23 @@
   {{range $d.Crumbs}}<span class="sep">/</span><a href="/files/browse?share={{$d.Share.Name}}&amp;path={{.Rel}}">{{.Name}}</a>{{end}}
 </nav>
 
-<section class="panel flush">
-  <table>
-    <thead><tr><th>Nome</th><th class="num">Tamanho</th><th>Modificado</th><th class="right">Ações</th></tr></thead>
+<section class="panel flush has-menus" id="file-list">
+  <table class="t-files">
+    <thead><tr>{{template "sort_heads" $d.Cols}}<th class="right">Ações</th></tr></thead>
     <tbody>
     {{if $d.HasUp}}
-      <tr><td colspan="4"><a href="/files/browse?share={{$d.Share.Name}}{{if $d.Parent}}&amp;path={{$d.Parent}}{{end}}">.. (pasta acima)</a></td></tr>
+      <tr><td colspan="5"><a href="/files/browse?share={{$d.Share.Name}}{{if $d.Parent}}&amp;path={{$d.Parent}}{{end}}">.. (pasta acima)</a></td></tr>
     {{end}}
     {{range $d.Listing.Entries}}
       <tr>
-        {{if .IsDir}}
-        <td><a class="strong" href="/files/browse?share={{$d.Share.Name}}&amp;path={{.Rel}}">{{.Name}}/</a>{{if .Symlink}} <span class="sub">atalho</span>{{end}}</td>
-        <td class="num muted">pasta</td>
-        {{else}}
-        <td>{{.Name}}{{if .Symlink}} <span class="sub">atalho</span>{{end}}</td>
-        <td class="num">{{bytes .Size}}</td>
-        {{end}}
-        <td class="nowrap">{{data .Modified}}</td>
-        <td class="right">{{if not .IsDir}}<a class="btn small" href="/files/download?share={{$d.Share.Name}}&amp;path={{.Rel}}" download>Baixar</a>{{end}}</td>
+        <td class="name" title="{{.Name}}">{{if .IsDir}}<a class="strong" href="/files/browse?share={{$d.Share.Name}}&amp;path={{.Rel}}">{{.Name}}/</a>{{else}}{{.Name}}{{end}}{{if .Symlink}} <span class="sub">atalho</span>{{end}}</td>
+        <td class="opt muted">{{kind .Kind}}</td>
+        <td class="num">{{if .IsDir}}<span class="muted">—</span>{{else}}{{bytes .Size}}{{end}}</td>
+        <td>{{data .Modified}}</td>
+        <td class="right">{{if .IsDir}}{{template "folder_menu" (pasta $d.Share.Name .Rel)}}{{else}}{{template "file_download" (baixar $d.Share.Name .Rel)}}{{end}}</td>
       </tr>
     {{else}}
-      <tr><td colspan="4" class="muted">Pasta vazia.</td></tr>
+      <tr><td colspan="5" class="muted">Pasta vazia.</td></tr>
     {{end}}
     </tbody>
   </table>

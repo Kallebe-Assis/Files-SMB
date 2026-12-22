@@ -1,0 +1,16 @@
+{{define "icon-dots"}}<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>{{end}}
+
+{{define "icon-download"}}<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="M7 11l5 5 5-5"/><path d="M5 20h14"/></svg>{{end}}
+
+{{define "sort_heads"}}{{range .}}<th class="{{.Class}}"{{with .Aria}} aria-sort="{{.}}"{{end}}><button type="button" class="sort" hx-get="{{.URL}}" hx-target="#{{.Target}}" hx-select="#{{.Target}}" hx-swap="outerHTML"{{if .Push}} hx-push-url="true" hx-select-oob="#sort-state"{{end}} title="Ordenar por {{.Label}}">{{.Label}}<svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg></button></th>{{end}}{{end}}
+
+{{define "folder_menu"}}<div class="menu">
+  <button type="button" class="btn small icon-only" data-menu title="Opções" aria-label="Opções da pasta" aria-haspopup="true">{{template "icon-dots"}}</button>
+  <div class="menu-list" role="menu">
+    <a href="{{.Open}}" role="menuitem">Abrir</a>
+    <a href="{{.Search}}" role="menuitem">Pesquisar</a>
+    <a href="{{.Zip}}" role="menuitem">Download</a>
+  </div>
+</div>{{end}}
+
+{{define "file_download"}}<a class="btn small icon-only" href="{{.}}" download title="Baixar" aria-label="Baixar">{{template "icon-download"}}</a>{{end}}

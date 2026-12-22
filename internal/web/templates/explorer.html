@@ -4,7 +4,6 @@
     <h1>Arquivos</h1>
     <span class="tip info" tabindex="0" aria-label="Informações">{{template "icon-info"}}<span class="tip-box" role="tooltip">{{if .IsAdmin}}Todos os compartilhamentos.{{else}}Os compartilhamentos que você acessa pela rede.{{end}} Somente leitura: para alterar arquivos, use a pasta de rede.</span></span>
   </div>
-  <div class="actions">{{template "refresh"}}</div>
 </div>
 
 {{with $d.Err}}<div class="alert error">{{.}}</div>{{end}}
@@ -12,6 +11,7 @@
 <form class="panel search" action="/files" method="get" hx-get="/files" hx-target="main" hx-select="main" hx-swap="outerHTML" hx-push-url="true" hx-indicator="#loading">
   <div class="search-main">
     <input type="search" name="q" value="{{$d.Q}}" placeholder="Nome do arquivo ou pasta" aria-label="Pesquisar pelo nome" autocomplete="off">
+    {{template "refresh_icon"}}
     <button class="btn icon-btn" type="button" data-filters-open>{{template "icon-filter"}}<span>Filtros{{if $d.Filters}} ({{$d.Filters}}){{end}}</span></button>
     <button class="btn primary" type="submit">Pesquisar</button>
     {{if $d.Active}}<a class="btn" href="/files">Limpar</a>{{end}}
@@ -42,10 +42,8 @@
     </label>
     <label data-period{{if ne $d.When "periodo"}} hidden{{end}}>De <input type="date" name="de" value="{{$d.De}}"></label>
     <label data-period{{if ne $d.When "periodo"}} hidden{{end}}>Até <input type="date" name="ate" value="{{$d.Ate}}"></label>
-    <label>Ordenar por
-      <select name="ordem">{{range $d.SortOpts}}<option value="{{.Value}}"{{if eq .Value $d.Sort}} selected{{end}}>{{.Label}}</option>{{end}}</select>
-    </label>
     <input type="hidden" name="tz" value="" data-tz>
+    <span id="sort-state"><input type="hidden" name="ordem" value="{{$d.Sort}}"><input type="hidden" name="dir" value="{{$d.Dir}}"></span>
   </div>
   <div class="modal-foot">
     <button type="button" class="btn ghost" data-filters-clear>Limpar filtros</button>
@@ -61,18 +59,18 @@
   {{range $d.Errs}}<div class="alert error">{{.}}</div>{{end}}
   <h2 class="section-title">{{num $d.Total}} resultado(s){{if $d.Share}} em {{$d.Share}}{{with $d.Folder}}/{{.}}{{end}}{{end}}{{if $d.Bytes}}, somando {{bytes $d.Bytes}}{{end}}{{if gt $d.Total (len $d.Hits)}} · mostrando os {{len $d.Hits}} primeiros{{end}}</h2>
   {{if $d.Partial}}<p class="hint">Algum compartilhamento é grande demais para varrer por inteiro: a pesquisa cobriu só uma parte dele.</p>{{end}}
-  <section class="panel flush">
-    <table>
-      <thead><tr><th>Nome</th><th>Local</th><th>Tipo</th><th class="num">Tamanho</th><th>Modificado</th><th class="right">Ações</th></tr></thead>
+  <section class="panel flush has-menus" id="file-list">
+    <table class="t-files">
+      <thead><tr>{{template "sort_heads" $d.Cols}}<th class="right">Ações</th></tr></thead>
       <tbody>
       {{range $d.Hits}}
         <tr>
-          <td>{{if .Dir}}<a class="strong" href="{{.Link}}">{{.Name}}/</a>{{else}}{{.Name}}{{end}}</td>
-          <td><a href="{{.FolderLink}}">{{.Share}}{{with .Folder}}/{{.}}{{end}}</a></td>
-          <td class="muted">{{kind .Kind}}</td>
+          <td class="name" title="{{.Name}}">{{if .Dir}}<a class="strong" href="{{.Link}}">{{.Name}}/</a>{{else}}{{.Name}}{{end}}</td>
+          <td class="opt loc" title="{{.Share}}{{with .Folder}}/{{.}}{{end}}"><a href="{{.FolderLink}}">{{.Share}}{{with .Folder}}/{{.}}{{end}}</a></td>
+          <td class="opt muted">{{kind .Kind}}</td>
           <td class="num">{{if .Dir}}<span class="muted">pasta</span>{{else}}{{bytes .Size}}{{end}}</td>
-          <td class="nowrap">{{data .Mod}}</td>
-          <td class="right">{{if .Dir}}<a class="btn small" href="{{.Link}}">Abrir</a>{{else}}<a class="btn small" href="{{.Link}}" download>Baixar</a>{{end}}</td>
+          <td>{{data .Mod}}</td>
+          <td class="right">{{if .Dir}}{{template "folder_menu" (pasta .Share .Rel)}}{{else}}{{template "file_download" .Link}}{{end}}</td>
         </tr>
       {{else}}
         <tr><td colspan="6" class="muted">Nada encontrado com esses filtros.</td></tr>

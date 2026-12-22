@@ -71,7 +71,8 @@ func TestTodasAsTelasAbrem(t *testing.T) {
 	todos := []string{"/", "/dash/storage", "/files", "/files?q=relatorio", "/files?share=rede&pasta=switches&ordem=data",
 		"/files/summary", "/files/tree?share=rede", "/files/tree?share=rede&path=switches", "/files/browse?share=rede", "/files/browse?share=rede&path=switches",
 		"/files/browse?share=rede&path=switches/core", "/files/browse?share=rede&path=../..", "/files/browse?share=aberta",
-		"/files/browse?share=naoexiste", "/account"}
+		"/files/browse?share=naoexiste", "/account",
+		"/files?share=rede&ordem=local&dir=desc", "/files/summary?ordem=tamanho&dir=asc", "/files/browse?share=rede&ordem=tipo&dir=desc"}
 	soAdmin := []string{"/files/browse?share=sumiu", "/shares", "/shares/new", "/shares/edit?name=rede", "/shares/stats?name=rede",
 		"/shares/stats?name=sumiu", "/settings/users", "/settings/domain", "/settings/server", "/settings/server/check", "/settings/server/status", "/users/new", "/users/password?name=joao", "/users/shares?name=joao"}
 	for _, u := range append(append([]string{}, todos...), soAdmin...) {

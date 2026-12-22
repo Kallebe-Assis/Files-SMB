@@ -6,6 +6,7 @@
 package files
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"io/fs"
@@ -60,7 +61,10 @@ type Listing struct {
 }
 
 // List lê uma pasta do compartilhamento. Pastas primeiro, depois arquivos, em ordem alfabética.
-func List(root, rel string) (Listing, error) {
+func List(root, rel string) (Listing, error) { return ListSorted(root, rel, "nome", false) }
+
+// ListSorted é List ordenada por "nome", "tipo", "tamanho" ou "data" (as pastas continuam primeiro).
+func ListSorted(root, rel, by string, desc bool) (Listing, error) {
 	rel, err := CleanRel(rel)
 	if err != nil {
 		return Listing{}, err
@@ -101,17 +105,52 @@ func List(root, rel string) (Listing, error) {
 		}
 		l.Entries = append(l.Entries, e)
 	}
-	sort.Slice(l.Entries, func(i, j int) bool {
-		a, b := l.Entries[i], l.Entries[j]
-		if a.IsDir != b.IsDir {
-			return a.IsDir
-		}
-		return strings.ToLower(a.Name) < strings.ToLower(b.Name)
-	})
+	sortEntries(l.Entries, by, desc)
 	if len(l.Entries) > MaxEntries {
 		l.Entries, l.Truncated = l.Entries[:MaxEntries], true
 	}
 	return l, nil
+}
+
+func sortEntries(es []Entry, by string, desc bool) {
+	keys := make(map[string]string, len(es))
+	for _, e := range es {
+		keys[e.Name] = Fold(e.Name)
+	}
+	sort.SliceStable(es, func(i, j int) bool {
+		a, b := es[i], es[j]
+		if a.IsDir != b.IsDir {
+			return a.IsDir
+		}
+		c := 0
+		switch by {
+		case "tipo":
+			if !a.IsDir {
+				c = strings.Compare(Fold(KindLabel(KindOf(a.Name))), Fold(KindLabel(KindOf(b.Name))))
+			}
+		case "tamanho":
+			c = cmp.Compare(a.Size, b.Size)
+		case "data":
+			c = a.Modified.Compare(b.Modified)
+		default:
+			c = strings.Compare(keys[a.Name], keys[b.Name])
+		}
+		if desc {
+			c = -c
+		}
+		if c == 0 {
+			return keys[a.Name] < keys[b.Name]
+		}
+		return c < 0
+	})
+}
+
+// Kind é a categoria do item (ver Kinds).
+func (e Entry) Kind() string {
+	if e.IsDir {
+		return "pasta"
+	}
+	return KindOf(e.Name)
 }
 
 // Open abre um arquivo do compartilhamento para download (pastas são recusadas).
