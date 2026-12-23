@@ -1,0 +1,128 @@
+{{define "item_menu"}}<div class="menu">
+  <button type="button" class="btn small icon-only" data-menu title="Opções" aria-label="Opções de {{.Name}}" aria-haspopup="true">{{template "icon-dots"}}</button>
+  <div class="menu-list" role="menu">
+    {{if .Dir}}<a href="{{.Open}}" role="menuitem">Abrir</a>
+    <a href="{{.Search}}" role="menuitem">Pesquisar</a>
+    <a href="{{.Zip}}" role="menuitem">Download</a>
+    {{else}}<a href="{{.File}}" download role="menuitem">Download</a>{{end}}
+    {{if .Can.Move}}<button type="button" role="menuitem" hx-get="{{.Move}}" hx-target="#modal">Mover</button>{{end}}
+    {{if .Can.Delete}}<button type="button" class="danger" role="menuitem" hx-get="{{.Delete}}" hx-target="#modal">Excluir</button>{{end}}
+  </div>
+</div>{{end}}
+
+{{define "file_move"}}{{$d := .}}
+<div class="modal-backdrop">
+<div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+<form hx-post="/files/move" hx-target="#modal" hx-disabled-elt="find button[type=submit]">
+  <header class="modal-head">
+    <h2 id="modal-title">Mover{{with .T.Name}} “{{.}}”{{end}}</h2>
+    <button type="button" class="btn ghost small" data-modal-close>Fechar</button>
+  </header>
+  <div class="modal-body">
+    {{with .Err}}<div class="alert error">{{.}}</div>{{end}}
+    {{if not .Fatal}}
+    <input type="hidden" name="share" value="{{.T.Share.Name}}"><input type="hidden" name="path" value="{{.T.Rel}}">
+    <input type="hidden" name="to" value="{{.To}}"><input type="hidden" name="dir" value="{{.Dir}}">
+    <nav class="crumbs" aria-label="Pasta de destino" hx-disabled-elt="this">
+      {{if .OtherShare}}<button type="button" class="link-btn" hx-get="{{.URL "" ""}}" hx-target="#modal">Compartilhamentos</button>{{if .To}}<span class="sep">/</span>{{end}}{{end}}
+      {{if .To}}<button type="button" class="link-btn" hx-get="{{.URL .To ""}}" hx-target="#modal">{{.To}}</button>{{end}}
+      {{range .Crumbs}}<span class="sep">/</span><button type="button" class="link-btn" hx-get="{{$d.URL $d.To .Rel}}" hx-target="#modal">{{.Name}}</button>{{end}}
+    </nav>
+    <ul class="pick" hx-disabled-elt="this">
+      {{if .To}}
+        {{range .Folders}}<li><button type="button" hx-get="{{$d.URL $d.To .Rel}}" hx-target="#modal">{{template "icon-folder"}}{{.Name}}</button></li>
+        {{else}}<li class="muted">Nenhuma subpasta aqui.</li>{{end}}
+      {{else}}
+        {{range .Shares}}<li><button type="button" hx-get="{{$d.URL . ""}}" hx-target="#modal">{{template "icon-folder"}}{{.}}</button></li>{{end}}
+      {{end}}
+    </ul>
+    <p class="hint">{{if not .To}}Escolha um compartilhamento.{{else if .Same}}O item já está nesta pasta. Abra a pasta de destino.{{else}}Se já existir um item com o mesmo nome no destino, nada é substituído.{{end}}</p>
+    {{end}}
+  </div>
+  <footer class="modal-foot">
+    <button type="button" class="btn ghost" data-modal-close>Cancelar</button>
+    {{if not .Fatal}}<button type="submit" class="btn primary"{{if or .Same (not .To)}} disabled{{end}}><span class="spinner htmx-indicator" aria-hidden="true"></span>Mover para cá</button>{{end}}
+  </footer>
+</form>
+</div>
+</div>
+{{end}}
+
+{{define "file_delete"}}
+<div class="modal-backdrop">
+<div class="modal narrow" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+<form hx-post="/files/delete" hx-target="#modal" hx-disabled-elt="find button[type=submit]">
+  <header class="modal-head">
+    <h2 id="modal-title">Excluir {{if .T.IsDir}}pasta{{else}}arquivo{{end}}</h2>
+    <button type="button" class="btn ghost small" data-modal-close>Fechar</button>
+  </header>
+  <div class="modal-body">
+    {{with .Err}}<div class="alert error">{{.}}</div>{{end}}
+    {{if not .Fatal}}
+    <input type="hidden" name="share" value="{{.T.Share.Name}}"><input type="hidden" name="path" value="{{.T.Rel}}">
+    <p class="wrap">Excluir <strong>{{.T.Name}}</strong>{{if .T.IsDir}} e tudo que está dentro{{with .Info}} ({{.}}){{end}}{{end}}?</p>
+    <p class="hint">Não há lixeira: a exclusão não pode ser desfeita.</p>
+    {{end}}
+  </div>
+  <footer class="modal-foot">
+    <button type="button" class="btn ghost" data-modal-close autofocus>Cancelar</button>
+    {{if not .Fatal}}<button type="submit" class="btn danger"><span class="spinner htmx-indicator" aria-hidden="true"></span>Excluir</button>{{end}}
+  </footer>
+</form>
+</div>
+</div>
+{{end}}
+
+{{define "upload_dialog"}}
+<dialog class="modal filters-dialog" data-upload data-share="{{.Share}}" data-path="{{.Rel}}" aria-labelledby="upload-title">
+  <div class="modal-head"><h2 id="upload-title">Enviar para {{.Share}}{{with .Rel}}/{{.}}{{end}}</h2><button type="button" class="btn ghost small" data-upload-close>Fechar</button></div>
+  <div class="modal-body">
+    <div class="upload-pick">
+      <button type="button" class="btn" data-upload-pick="files">Escolher arquivos</button>
+      <button type="button" class="btn" data-upload-pick="folder">Escolher uma pasta</button>
+      <input type="file" multiple hidden data-upload-files><input type="file" webkitdirectory multiple hidden data-upload-folder>
+    </div>
+    <label class="field">Se o arquivo já existir
+      <select data-upload-conflict>
+        <option value="renomear">Manter os dois (o novo ganha um número)</option>
+        <option value="pular">Pular</option>
+        {{if .Can.Delete}}<option value="substituir">Substituir o que está no servidor</option>{{end}}
+      </select>
+    </label>
+    <div data-upload-progress hidden>
+      <p class="wrap" data-upload-status role="status"></p>
+      <progress max="1" value="0" data-upload-bar></progress>
+      <ul class="upload-errors" data-upload-errors></ul>
+    </div>
+  </div>
+  <div class="modal-foot"><button type="button" class="btn" data-upload-cancel hidden>Cancelar envio</button></div>
+</dialog>
+{{end}}
+
+{{define "user_perms"}}
+<div class="modal-backdrop">
+<div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+<form hx-post="/users/perms" hx-target="#modal" hx-disabled-elt="find button[type=submit]">
+  <header class="modal-head">
+    <h2 id="modal-title">Permissões de “{{.Name}}”</h2>
+    <button type="button" class="btn ghost small" data-modal-close>Fechar</button>
+  </header>
+  <div class="modal-body">
+    {{with .Err}}<div class="alert error">{{.}}</div>{{end}}
+    <input type="hidden" name="name" value="{{.Name}}">
+    <fieldset class="field">
+      <legend>Na aba Arquivos do painel, pode</legend>
+      <label class="check"><input type="checkbox" name="upload"{{if .Perm.Upload}} checked{{end}}> Enviar arquivos e pastas</label>
+      <label class="check"><input type="checkbox" name="delete"{{if .Perm.Delete}} checked{{end}}> Excluir e substituir arquivos e pastas</label>
+      <span class="hint">Vale só nas pastas em que o usuário já tem leitura e escrita. Baixar, e mover dentro do mesmo compartilhamento, não dependem destas opções.</span>
+    </fieldset>
+    <p class="hint">Isto não muda a pasta de rede: pelo Windows, quem tem leitura e escrita continua podendo criar e apagar.</p>
+  </div>
+  <footer class="modal-foot">
+    <button type="button" class="btn ghost" data-modal-close>Cancelar</button>
+    <button type="submit" class="btn primary"><span class="spinner htmx-indicator" aria-hidden="true"></span>Salvar</button>
+  </footer>
+</form>
+</div>
+</div>
+{{end}}

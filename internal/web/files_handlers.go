@@ -51,18 +51,7 @@ func milhar(n any) string {
 
 // canSee diz se a sessão pode ver o compartilhamento.
 func (s *Server) canSee(sess *auth.Session, sh samba.Share) bool {
-	if s.isAdmin(sess) || sh.GuestOK {
-		return true
-	}
-	if len(sh.ValidUsers) == 0 {
-		return true // sem "valid users": qualquer usuário do Samba entra
-	}
-	for _, u := range sh.ValidUsers {
-		if u == sess.User {
-			return true
-		}
-	}
-	return false
+	return s.isAdmin(sess) || s.sambaAllows(sess.User, sh)
 }
 
 // visibleShares lista os compartilhamentos que a sessão pode ver, dentro das pastas permitidas.
@@ -176,7 +165,11 @@ type filesData struct {
 	Err     string
 	Tree    []treeNode
 	Cols    []sortCol
+	Can     rights
 }
+
+// Up é o destino dos envios desta tela.
+func (d filesData) Up() itemRef { return itemRef{folderRef{d.Share.Name, d.Rel}, true, d.Can} }
 
 func (s *Server) filesPage(w http.ResponseWriter, r *http.Request, sess *auth.Session) {
 	ctx, cancel := ctxFor(r)
@@ -189,6 +182,7 @@ func (s *Server) filesPage(w http.ResponseWriter, r *http.Request, sess *auth.Se
 		title = "Arquivos · " + sh.Name
 	}
 	if root != "" {
+		d.Can = s.rightsOf(sess, sh)
 		key, desc := sortBy(q, entryCols)
 		d.Cols = sortHeads("/files/browse", q, entryCols, key, desc, "file-list", true)
 		l, err := files.ListSorted(root, q.Get("path"), key, desc)
@@ -252,6 +246,7 @@ func (s *Server) shareStats(w http.ResponseWriter, r *http.Request, sess *auth.S
 type hit struct {
 	Share string
 	files.Item
+	Can rights
 }
 
 // FolderLink é o caminho da pasta do item para abrir no navegador.
@@ -422,6 +417,13 @@ func (s *Server) explorerPage(w http.ResponseWriter, r *http.Request, sess *auth
 		sortHits(d.Hits, key, desc)
 		if len(d.Hits) > maxHits {
 			d.Hits = d.Hits[:maxHits]
+		}
+		can := map[string]rights{}
+		for _, sh := range shares {
+			can[sh.Name] = s.rightsOf(sess, sh)
+		}
+		for i := range d.Hits {
+			d.Hits[i].Can = can[d.Hits[i].Share]
 		}
 	}
 	d.Tree = s.tree(shares, "", "")

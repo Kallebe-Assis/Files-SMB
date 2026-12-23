@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -26,6 +27,8 @@ type Fake struct {
 	smbd  string
 	upd   time.Time // início da atualização simulada
 	updV  string
+
+	Groups map[string][]string // grupo -> usuários (testes)
 }
 
 // NewFake cria a simulação com alguns usuários; os arquivos dos compartilhamentos ficam em fsDir.
@@ -131,6 +134,8 @@ func (f *Fake) CheckPassword(_ context.Context, name, pw string) error {
 	}
 	return nil
 }
+
+func (f *Fake) InGroup(user, group string) bool { return slices.Contains(f.Groups[group], user) }
 
 func (f *Fake) SetUserEnabled(_ context.Context, name string, enabled bool) error {
 	f.mu.Lock()

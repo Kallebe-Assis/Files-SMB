@@ -69,7 +69,7 @@ func setAdmin(args []string) {
 	if err := auth.SaveAdmin(filepath.Join(*dataDir, "admin.json"), *user, pw); err != nil {
 		log.Fatal(err)
 	}
-	fmt.Fprintf(os.Stderr, "\nAdministrador %q salvo.\n", *user)
+	fmt.Fprintf(os.Stderr, "\nAdministrador %q salvo. Para encerrar as sessões abertas com a senha antiga: systemctl restart quasarfiles\n", *user)
 }
 
 func parseRoots(v string) []string {
@@ -136,6 +136,7 @@ func serve(args []string) {
 		Demo:          *demo,
 		AdminFile:     filepath.Join(*dataDir, "admin.json"),
 		AdminsFile:    filepath.Join(*dataDir, "admins.json"),
+		PermsFile:     filepath.Join(*dataDir, "permissoes.json"),
 		SettingsFile:  filepath.Join(*dataDir, "settings.json"),
 		ExtraAddr:     extraAddr,
 		Updates:       updates,

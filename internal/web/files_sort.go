@@ -3,6 +3,7 @@ package web
 import (
 	"cmp"
 	"net/url"
+	"path"
 	"sort"
 
 	"github.com/Kallebe-Assis/Files-SMB/internal/files"
@@ -154,3 +155,15 @@ func (f folderRef) url(base, relKey string) string {
 func (f folderRef) Open() string   { return f.url("/files/browse", "path") }
 func (f folderRef) Search() string { return f.url("/files", "pasta") }
 func (f folderRef) Zip() string    { return f.url("/files/zip", "path") }
+
+// itemRef é uma linha da tabela, com o que a pessoa pode fazer nela.
+type itemRef struct {
+	folderRef
+	Dir bool
+	Can rights
+}
+
+func (i itemRef) Name() string   { return path.Base(i.Rel) }
+func (i itemRef) File() string   { return i.url("/files/download", "path") }
+func (i itemRef) Move() string   { return i.url("/files/move", "path") }
+func (i itemRef) Delete() string { return i.url("/files/delete", "path") }

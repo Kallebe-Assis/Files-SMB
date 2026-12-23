@@ -44,6 +44,7 @@
       <legend>Quem pode acessar</legend>
       <label class="check"><input type="checkbox" name="guest" data-guest-toggle {{if .Share.GuestOK}}checked{{end}}> Acesso público (convidado, sem senha)</label>
       <div class="users-box" data-users-box>
+        {{range .Extras}}<label class="check"><input type="checkbox" name="users" value="{{.}}" {{if index $.Selected .}}checked{{end}}> {{.}} <span class="sub">grupo ou conta fora da lista</span></label>{{end}}
         {{if .Users}}
           {{range .Users}}<label class="check"><input type="checkbox" name="users" value="{{.}}" {{if index $.Selected .}}checked{{end}}> {{.}}</label>{{end}}
         {{else if .UsersErr}}<span class="err">Não foi possível listar os usuários: {{.UsersErr}}</span>

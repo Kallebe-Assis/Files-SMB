@@ -31,6 +31,9 @@ type Share struct {
 	ForceGroup string
 	CreateMask string
 	DirMask    string
+
+	// Só lidos (o painel não altera): ajustes finos feitos à mão no smb.conf.
+	InvalidUsers, ReadList, WriteList []string
 }
 
 // Sinônimos aceitos pelo Samba; o primeiro é o nome que o painel grava.
@@ -47,6 +50,9 @@ var (
 	kForceGroup = []string{"force group", "group"}
 	kCreateMask = []string{"create mask", "create mode"}
 	kDirMask    = []string{"directory mask", "directory mode"}
+	kInvalid    = []string{"invalid users"}
+	kReadList   = []string{"read list"}
+	kWriteList  = []string{"write list"}
 )
 
 // ShareGroup é o grupo usado para permitir escrita de vários usuários.
@@ -74,15 +80,42 @@ func yesno(b bool) string {
 	return "no"
 }
 
-// SplitList separa listas do smb.conf ("joao, maria" ou "joao maria").
+// SplitList separa listas do smb.conf ("joao, maria" ou "joao maria"). Aspas protegem espaços: tanto
+// "@Domain Users" quanto @"Domain Users" viram um item só, sem as aspas.
 func SplitList(v string) []string {
 	var out []string
-	for _, f := range strings.FieldsFunc(v, func(r rune) bool { return r == ',' || r == ' ' || r == '\t' }) {
-		if f = strings.Trim(f, `"`); f != "" {
-			out = append(out, f)
+	var b strings.Builder
+	quoted := false
+	flush := func() {
+		if b.Len() > 0 {
+			out = append(out, b.String())
+			b.Reset()
 		}
 	}
+	for _, r := range v {
+		switch {
+		case r == '"':
+			quoted = !quoted
+		case !quoted && (r == ',' || r == ' ' || r == '\t'):
+			flush()
+		default:
+			b.WriteRune(r)
+		}
+	}
+	flush()
 	return out
+}
+
+// JoinList é o inverso de SplitList.
+func JoinList(items []string) string {
+	out := make([]string, len(items))
+	for i, x := range items {
+		if strings.ContainsAny(x, ", \t") {
+			x = `"` + x + `"`
+		}
+		out[i] = x
+	}
+	return strings.Join(out, " ")
 }
 
 // FromSection lê um compartilhamento de uma seção.
@@ -100,6 +133,10 @@ func FromSection(s *smbconf.Section) Share {
 		ForceGroup: get(kForceGroup),
 		CreateMask: get(kCreateMask),
 		DirMask:    get(kDirMask),
+
+		InvalidUsers: SplitList(get(kInvalid)),
+		ReadList:     SplitList(get(kReadList)),
+		WriteList:    SplitList(get(kWriteList)),
 	}
 	if v, ok := s.Get(kAvailable...); ok {
 		sh.Available = parseBool(v, true)
@@ -141,7 +178,7 @@ func (sh Share) ApplyTo(s *smbconf.Section) {
 	setOrDel(kGuest, yesno(sh.GuestOK))
 	users := ""
 	if !sh.GuestOK {
-		users = strings.Join(sh.ValidUsers, " ")
+		users = JoinList(sh.ValidUsers)
 	}
 	setOrDel(kValidUsers, users)
 	setOrDel(kForceUser, sh.ForceUser)

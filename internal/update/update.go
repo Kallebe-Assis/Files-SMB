@@ -31,6 +31,9 @@ type Release struct {
 // Source devolve as versões publicadas, da mais nova para a mais antiga.
 type Source func(ctx context.Context) ([]Release, error)
 
+// noVersion na mensagem do commit: ele não vira versão (a Central segue a mesma regra).
+const noVersion = "[sem versao]"
+
 var (
 	reTag   = regexp.MustCompile(`^build-([0-9a-f]{7})$`)
 	reAsset = regexp.MustCompile(`^quasarfiles-(\d+\.\d+\.\d+)-linux-amd64\.tar\.gz$`)
@@ -80,7 +83,7 @@ func parse(r io.Reader) ([]Release, error) {
 	var out []Release
 	for _, x := range in {
 		tag := reTag.FindStringSubmatch(x.Tag)
-		if tag == nil || x.Draft {
+		if tag == nil || x.Draft || strings.Contains(strings.ToLower(x.Body), noVersion) {
 			continue
 		}
 		for _, a := range x.Assets {

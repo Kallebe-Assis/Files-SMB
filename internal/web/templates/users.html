@@ -16,7 +16,7 @@
 <section class="panel flush has-menus">
 {{if $d.Rows}}
 <table>
-  <thead><tr><th>Usuário</th><th>Status</th><th>Painel</th><th>Pastas com acesso</th><th class="right">Ações</th></tr></thead>
+  <thead><tr><th>Usuário</th><th>Status</th><th>Painel</th><th>Pastas com acesso</th><th>Arquivos no painel</th><th class="right">Ações</th></tr></thead>
   <tbody>
   {{range $d.Rows}}
   <tr>
@@ -24,11 +24,13 @@
     <td>{{if .Disabled}}<span class="st warn">Bloqueado</span>{{else}}<span class="st">Habilitado</span>{{end}}</td>
     <td>{{if .Admin}}Administrador{{else}}<span class="muted">Usuário</span>{{end}}</td>
     <td>{{if .Shares}}{{join .Shares ", "}}{{else}}<span class="muted">Nenhuma</span>{{end}} <button type="button" class="link-btn" hx-get="/users/shares?name={{.Name}}" hx-target="#modal">alterar</button></td>
+    <td>{{if .Admin}}Enviar, excluir{{else}}{{if and .Perm.Upload .Perm.Delete}}Enviar, excluir{{else if .Perm.Upload}}Enviar{{else if .Perm.Delete}}Excluir{{else}}<span class="muted">Ver e baixar</span>{{end}} <button type="button" class="link-btn" hx-get="/users/perms?name={{.Name}}" hx-target="#modal">alterar</button>{{end}}</td>
     <td class="right">
       <div class="menu">
         <button type="button" class="btn small icon-only" data-menu title="Opções" aria-label="Opções de {{.Name}}" aria-haspopup="true">{{template "icon-dots"}}</button>
         <div class="menu-list" role="menu">
           <button type="button" role="menuitem" hx-get="/users/shares?name={{.Name}}" hx-target="#modal">Pastas</button>
+          {{if not .Admin}}<button type="button" role="menuitem" hx-get="/users/perms?name={{.Name}}" hx-target="#modal">Permissões</button>{{end}}
           <button type="button" role="menuitem" hx-get="/users/password?name={{.Name}}" hx-target="#modal">Alterar senha</button>
           <form hx-post="/users/admin"{{if .Admin}} hx-confirm="Tirar “{{.Name}}” dos administradores? Ele continua vendo os arquivos dele."{{else}} hx-confirm="Tornar “{{.Name}}” administrador? Ele poderá mexer em compartilhamentos, usuários e no serviço."{{end}}>
             <input type="hidden" name="name" value="{{.Name}}">

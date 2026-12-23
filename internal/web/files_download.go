@@ -19,14 +19,22 @@ import (
 const stallTimeout = 2 * time.Minute
 
 type deadline struct {
-	rc   *http.ResponseController
-	last time.Time
+	rc      *http.ResponseController
+	last    time.Time
+	reading bool   // renova também o prazo de leitura (envio de arquivos)
+	touch   func() // chamado a cada renovação
 }
 
 func (d *deadline) extend() {
 	if now := time.Now(); now.Sub(d.last) > 5*time.Second {
 		d.last = now
 		_ = d.rc.SetWriteDeadline(now.Add(stallTimeout))
+		if d.reading {
+			_ = d.rc.SetReadDeadline(now.Add(stallTimeout))
+		}
+		if d.touch != nil {
+			d.touch()
+		}
 	}
 }
 

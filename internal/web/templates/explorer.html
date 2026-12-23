@@ -2,7 +2,7 @@
 <div class="page-head">
   <div class="title-row">
     <h1>Arquivos</h1>
-    <span class="tip info" tabindex="0" aria-label="Informações">{{template "icon-info"}}<span class="tip-box" role="tooltip">{{if .IsAdmin}}Todos os compartilhamentos.{{else}}Os compartilhamentos que você acessa pela rede.{{end}} Somente leitura: para alterar arquivos, use a pasta de rede.</span></span>
+    <span class="tip info" tabindex="0" aria-label="Informações">{{template "icon-info"}}<span class="tip-box" role="tooltip">{{if .IsAdmin}}Todos os compartilhamentos.{{else}}Os compartilhamentos que você acessa pela rede.{{end}}</span></span>
   </div>
 </div>
 
@@ -70,7 +70,7 @@
           <td class="opt muted">{{kind .Kind}}</td>
           <td class="num">{{if .Dir}}<span class="muted">pasta</span>{{else}}{{bytes .Size}}{{end}}</td>
           <td>{{data .Mod}}</td>
-          <td class="right">{{if .Dir}}{{template "folder_menu" (pasta .Share .Rel)}}{{else}}{{template "file_download" .Link}}{{end}}</td>
+          <td class="right">{{template "item_menu" (item .Share .Rel .Dir .Can)}}</td>
         </tr>
       {{else}}
         <tr><td colspan="6" class="muted">Nada encontrado com esses filtros.</td></tr>

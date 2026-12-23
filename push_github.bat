@@ -61,7 +61,8 @@ git add -A || goto :fim_erro
 git diff --cached --quiet
 if errorlevel 1 (
   echo == Arquivos no commit:
-  git diff --cached --stat
+  rem --no-pager: sem isso, listas longas abrem o paginador e param em (END) antes do commit
+  git --no-pager diff --cached --stat
   git commit -m "%MSG%" || goto :fim_erro
 ) else (
   echo == Nada novo para commitar; enviando o que ja existe.

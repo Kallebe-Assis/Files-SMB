@@ -72,6 +72,7 @@ func (s *Server) accountPassword(w http.ResponseWriter, r *http.Request, sess *a
 		show()
 		return
 	}
+	s.sessions.DeleteOthers(sess) // outros aparelhos entram de novo com a senha nova
 	log.Printf("conta: %s trocou a própria senha (de %s)", sess.User, ip)
 	msg := "Senha do painel alterada."
 	if !sess.Local {

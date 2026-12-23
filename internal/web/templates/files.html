@@ -2,11 +2,12 @@
 <div class="page-head">
   <div class="title-row">
     <h1>{{if $d.Share.Name}}{{$d.Share.Name}}{{else}}Arquivos{{end}}</h1>
-    <span class="tip info" tabindex="0" aria-label="Informações">{{template "icon-info"}}<span class="tip-box" role="tooltip">{{with $d.Share.Path}}{{.}}<br>{{end}}Somente leitura: para alterar arquivos, use a pasta de rede.</span></span>
+    <span class="tip info" tabindex="0" aria-label="Informações">{{template "icon-info"}}<span class="tip-box" role="tooltip">{{with $d.Share.Path}}{{.}}<br>{{end}}{{if or $d.Can.Move $d.Can.Upload}}As ações ficam no menu de três pontos de cada item.{{else}}Aqui você pode ver e baixar, sem alterar.{{end}}</span></span>
   </div>
   <div class="actions">
     {{template "refresh_icon"}}
     {{if and $d.Share.Name (not $d.Err)}}<a class="btn icon-only" href="{{(pasta $d.Share.Name $d.Rel).Zip}}" title="Baixar esta pasta (.zip)" aria-label="Baixar esta pasta">{{template "icon-download"}}</a>{{end}}
+    {{if and $d.Can.Upload (not $d.Err)}}<button type="button" class="btn primary" data-upload-open>Enviar</button>{{end}}
     {{if $d.Share.Name}}<a class="btn" href="/files?share={{$d.Share.Name}}{{if $d.Rel}}&amp;pasta={{$d.Rel}}{{end}}">Pesquisar nesta pasta</a>{{end}}
     <a class="btn" href="/files">Todos os arquivos</a>
   </div>
@@ -35,7 +36,7 @@
         <td class="opt muted">{{kind .Kind}}</td>
         <td class="num">{{if .IsDir}}<span class="muted">—</span>{{else}}{{bytes .Size}}{{end}}</td>
         <td>{{data .Modified}}</td>
-        <td class="right">{{if .IsDir}}{{template "folder_menu" (pasta $d.Share.Name .Rel)}}{{else}}{{template "file_download" (baixar $d.Share.Name .Rel)}}{{end}}</td>
+        <td class="right">{{template "item_menu" (item $d.Share.Name .Rel .IsDir $d.Can)}}</td>
       </tr>
     {{else}}
       <tr><td colspan="5" class="muted">Pasta vazia.</td></tr>
@@ -44,6 +45,7 @@
   </table>
 </section>
 <p class="hint">{{num $d.Listing.Dirs}} pasta(s) e {{num $d.Listing.Files}} arquivo(s) nesta pasta, somando {{bytes $d.Listing.Bytes}} (sem contar as subpastas).{{if $d.Listing.Truncated}} Mostrando só os primeiros 2.000 itens.{{end}}</p>
+{{if $d.Can.Upload}}{{template "upload_dialog" $d.Up}}{{end}}
 {{end}}
 </div>
 </div>

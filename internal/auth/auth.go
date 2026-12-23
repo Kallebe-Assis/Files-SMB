@@ -253,7 +253,18 @@ func (l *Limiter) Reset(ip string) {
 	delete(l.m, ip)
 }
 
-// DeleteUser encerra todas as sessões de um usuário (removido ou bloqueado).
+// DeleteOthers encerra as outras sessões da mesma conta (troca da própria senha) e mantém a atual.
+func (s *Sessions) DeleteOthers(cur *Session) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for id, x := range s.m {
+		if id != cur.ID && x.User == cur.User && x.Local == cur.Local {
+			delete(s.m, id)
+		}
+	}
+}
+
+// DeleteUser encerra todas as sessões de um usuário (removido, bloqueado ou com a senha trocada).
 func (s *Sessions) DeleteUser(user string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

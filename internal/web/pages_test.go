@@ -45,6 +45,7 @@ func newTestServer(t *testing.T) (*Server, http.Handler) {
 	s, err := New(Config{
 		AllowedRoots: []string{"/mnt"}, ExtraAddr: "127.0.0.1:0",
 		AdminFile: filepath.Join(dir, "admin.json"), AdminsFile: filepath.Join(dir, "admins.json"),
+		PermsFile:    filepath.Join(dir, "permissoes.json"),
 		SettingsFile: filepath.Join(dir, "settings.json"),
 	}, system.NewFake(conf, fsDir))
 	if err != nil {
@@ -74,7 +75,7 @@ func TestTodasAsTelasAbrem(t *testing.T) {
 		"/files/browse?share=naoexiste", "/account",
 		"/files?share=rede&ordem=local&dir=desc", "/files/summary?ordem=tamanho&dir=asc", "/files/browse?share=rede&ordem=tipo&dir=desc"}
 	soAdmin := []string{"/files/browse?share=sumiu", "/shares", "/shares/new", "/shares/edit?name=rede", "/shares/stats?name=rede",
-		"/shares/stats?name=sumiu", "/settings/users", "/settings/domain", "/settings/server", "/settings/server/check", "/settings/server/status", "/users/new", "/users/password?name=joao", "/users/shares?name=joao"}
+		"/shares/stats?name=sumiu", "/settings/users", "/settings/domain", "/settings/server", "/settings/server/check", "/settings/server/status", "/users/new", "/users/password?name=joao", "/users/shares?name=joao", "/users/perms?name=joao"}
 	for _, u := range append(append([]string{}, todos...), soAdmin...) {
 		if w := get(h, admin, u); w.Code != 200 {
 			t.Errorf("admin %s: %d %s", u, w.Code, strings.TrimSpace(w.Body.String()))

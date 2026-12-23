@@ -33,6 +33,7 @@ type Config struct {
 	SecureCookies bool
 	Demo          bool
 	AdminFile     string
+	PermsFile     string        // quem pode enviar e excluir arquivos pelo painel
 	AdminsFile    string        // usuários do Samba marcados como administradores do painel
 	SettingsFile  string        // configurações feitas pela tela (domínio, porta 80)
 	ExtraAddr     string        // endereço da porta extra do acesso pelo domínio (":80")
@@ -49,6 +50,7 @@ type Server struct {
 	partials  *template.Template
 	applyMu   sync.Mutex // uma alteração do smb.conf por vez
 	admins    *auth.Admins
+	perms     *auth.Perms
 	idxMu     sync.Mutex
 	idx       map[string]*idxCache // índice de arquivos por pasta de compartilhamento
 	flushedAt time.Time
@@ -80,10 +82,12 @@ var funcs = template.FuncMap{
 		}
 		return "—"
 	},
-	"num":    milhar,
-	"kind":   files.KindLabel,
-	"baixar": func(share, rel string) string { return hit{Share: share, Item: files.Item{Rel: rel}}.Link() },
-	"pasta":  func(share, rel string) folderRef { return folderRef{share, rel} },
+	"num":  milhar,
+	"kind": files.KindLabel,
+	"item": func(share, rel string, dir bool, can rights) itemRef {
+		return itemRef{folderRef{share, rel}, dir, can}
+	},
+	"pasta": func(share, rel string) folderRef { return folderRef{share, rel} },
 	// data e hora viram <time>: o app.js mostra no fuso do navegador (o servidor costuma estar em UTC).
 	"data": func(t time.Time) template.HTML { return quando(t, "data") },
 	"hora": func(t time.Time) template.HTML { return quando(t, "hora") },
@@ -121,11 +125,14 @@ func New(cfg Config, sys system.System) (*Server, error) {
 		return nil, err
 	}
 	s.admins = admins
+	if s.perms, err = auth.LoadPerms(cfg.PermsFile); err != nil {
+		return nil, err
+	}
 	if s.settings, err = loadSettings(cfg.SettingsFile); err != nil {
 		return nil, err
 	}
 	for _, p := range []string{"login", "setup", "dashboard", "shares", "users", "files", "explorer", "account", "settings", "server"} {
-		t, err := template.New("").Funcs(funcs).ParseFS(assets, "templates/layout.html", "templates/"+p+".html", "templates/partials/net_scene.html", "templates/partials/tree.html", "templates/partials/update.html", "templates/partials/files_ui.html")
+		t, err := template.New("").Funcs(funcs).ParseFS(assets, "templates/layout.html", "templates/"+p+".html", "templates/partials/net_scene.html", "templates/partials/tree.html", "templates/partials/update.html", "templates/partials/files_ui.html", "templates/partials/file_actions.html")
 		if err != nil {
 			return nil, err
 		}
@@ -166,6 +173,11 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /files/tree", s.auth(s.filesTree))
 	mux.Handle("GET /files/download", s.auth(s.fileDownload))
 	mux.Handle("GET /files/zip", s.auth(s.folderZip))
+	mux.Handle("POST /files/upload", s.auth(s.fileUpload))
+	mux.Handle("GET /files/move", s.auth(s.moveForm))
+	mux.Handle("POST /files/move", s.auth(s.moveSave))
+	mux.Handle("GET /files/delete", s.auth(s.deleteForm))
+	mux.Handle("POST /files/delete", s.auth(s.deleteSave))
 	mux.Handle("GET /account", s.auth(s.accountPage))
 	mux.Handle("POST /account/password", s.auth(s.accountPassword))
 
@@ -194,6 +206,8 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /settings/server/status", s.admin(s.serverStatus))
 	mux.Handle("POST /settings/server/update", s.admin(s.serverUpdate))
 	mux.Handle("GET /users/shares", s.admin(s.userSharesForm))
+	mux.Handle("GET /users/perms", s.admin(s.userPermsForm))
+	mux.Handle("POST /users/perms", s.admin(s.userPermsSave))
 	mux.Handle("POST /users/shares", s.admin(s.userSharesSave))
 
 	return s.headers(mux)
@@ -377,8 +391,11 @@ func (s *Server) renderPartial(w http.ResponseWriter, name string, data any) {
 	buf.WriteTo(w)
 }
 
+// ctxLimit é o tempo máximo das operações comuns de uma tela.
+const ctxLimit = 60 * time.Second
+
 func ctxFor(r *http.Request) (context.Context, context.CancelFunc) {
-	return context.WithTimeout(r.Context(), 60*time.Second)
+	return context.WithTimeout(r.Context(), ctxLimit)
 }
 
 func (s *Server) loadConf(ctx context.Context) (*smbconf.Document, error) {

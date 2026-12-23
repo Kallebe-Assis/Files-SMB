@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"os/user"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -152,6 +154,20 @@ func (r *Real) CheckPassword(ctx context.Context, name, password string) error {
 	_, err := r.helper(ctx, password+"\n", "auth", name)
 	return err
 }
+
+func (r *Real) InGroup(name, group string) bool {
+	u, err := user.Lookup(name)
+	if err != nil {
+		return false
+	}
+	g, err := user.LookupGroup(group)
+	if err != nil {
+		return false
+	}
+	ids, err := u.GroupIds()
+	return err == nil && slices.Contains(ids, g.Gid)
+}
+
 func (r *Real) MountPoint(path string) string { return mountPoint(path) }
 
 func (r *Real) StartUpdate(ctx context.Context, version, commit string) error {

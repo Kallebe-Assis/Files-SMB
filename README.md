@@ -11,10 +11,17 @@ Instalado, atualizado e removido pela **Central NQ**, seguindo o contrato (`Samb
 
 - **Quem entra:** o administrador criado no 1º acesso e qualquer usuário do Samba (mesmo usuário e senha das pastas de rede; o `qf-helper auth` confere a senha com o `smbclient`). Usuários do Samba marcados como administradores em Configurações → Usuários também administram; os demais só veem a Visão geral e os arquivos das pastas que acessam pela rede.
 - **Visão geral:** status do Samba, protocolo mínimo, armazenamento por disco (gráfico de ocupação e barra por compartilhamento) e espaço por tipo de arquivo. Administradores também iniciam, param, reiniciam e recarregam o serviço.
-- **Arquivos:** visão de todos os compartilhamentos (tamanho, quantidade, última alteração, alterados recentemente, maiores arquivos), pesquisa por nome (sem diferença de acento e maiúsculas) com filtros (num modal) por compartilhamento, pasta, arquivo/pasta, tipo, tamanho e data, árvore de pastas desde a raiz (só as pastas que a pessoa pode ver), navegação e download de arquivos ou de **pastas inteiras** (menu de três pontos → Download: um `.zip` montado durante o envio, sem ocupar disco nem memória do servidor; até 3 ao mesmo tempo; o que não puder ser lido fica de fora e é listado em `_NAO INCLUIDOS.txt`). Clicar no nome de uma coluna ordena; clicar de novo inverte. Downloads longos não são cortados pelo tempo limite: só caem se ficarem 2 minutos parados. Somente leitura; o acesso usa `os.Root`, que não deixa sair da pasta do compartilhamento, e cada login, download e troca de senha fica no `journalctl -u quasarfiles`. O índice de cada compartilhamento fica 60 s em cache (até 300 mil itens).
+- **Arquivos:** visão de todos os compartilhamentos (tamanho, quantidade, última alteração, alterados recentemente, maiores arquivos), pesquisa por nome (sem diferença de acento e maiúsculas) com filtros (num modal) por compartilhamento, pasta, arquivo/pasta, tipo, tamanho e data, árvore de pastas desde a raiz (só as pastas que a pessoa pode ver), navegação e download de arquivos ou de **pastas inteiras** (menu de três pontos → Download: um `.zip` montado durante o envio, sem ocupar disco nem memória do servidor; até 3 ao mesmo tempo; o que não puder ser lido fica de fora e é listado em `_NAO INCLUIDOS.txt`). Clicar no nome de uma coluna ordena; clicar de novo inverte. Downloads longos não são cortados pelo tempo limite: só caem se ficarem 2 minutos parados. O acesso usa `os.Root`, que não deixa sair da pasta do compartilhamento, e cada login, download, envio, movimentação, exclusão e troca de senha fica no `journalctl -u quasarfiles`. O índice de cada compartilhamento fica 60 s em cache (até 300 mil itens).
+- **Enviar, mover e excluir** (aba Arquivos): só em compartilhamentos com leitura e escrita para a pessoa (vale o `read only`, `write list`, `read list` e `invalid users` do `smb.conf`, inclusive por `@grupo`).
+  - *Enviar* arquivos ou uma pasta inteira e *excluir* dependem da permissão dada em Configurações → Usuários → Permissões. Administradores têm as duas; usuários comuns começam sem nenhuma. Substituir um arquivo no envio exige a de excluir.
+  - *Mover* dentro do mesmo compartilhamento só depende da escrita nele. Para outro compartilhamento, exige excluir na origem e enviar no destino. Nunca substitui o que já existe; entre discos, copia primeiro e depois apaga o original.
+  - Não há lixeira: a exclusão é definitiva. Pastas que contêm outro compartilhamento não podem ser movidas nem excluídas.
+  - O envio vai para um arquivo temporário (`.quasarfiles-envio-…`) e só ganha o nome final quando chega inteiro. Pastas vazias não são enviadas (o navegador não as informa).
+  - O que o painel cria pertence ao usuário `quasarfiles`, com o grupo do compartilhamento e gravável por ele. A pasta precisa ser gravável pelo grupo `sambashare`.
+  - Essas permissões valem só no painel: não mudam o que a pessoa faz pela pasta de rede.
 - **Compartilhamentos** (administradores): criar, editar e excluir pastas, com estado da pasta (OK, inexistente, sem permissão, no disco do sistema), tamanho e quantidade de arquivos e cópia do caminho de rede.
 - **Configurações → Usuários** (administradores): criar (conta Linux sem shell + Samba) já escolhendo as pastas, alterar as pastas de cada usuário, trocar a senha, tornar administrador, bloquear e remover.
-- **Minha conta:** cada um troca a própria senha. Para usuário do Samba, é a mesma senha das pastas de rede.
+- **Minha conta:** cada um troca a própria senha (as sessões abertas em outros aparelhos são encerradas). Para usuário do Samba, é a mesma senha das pastas de rede.
 - **Configurações → Domínio** (administradores): nome usado no DNS da rede e opção de atender também na porta 80 (HTTP), para o painel abrir em `http://nome` sem a porta. Liga e desliga sem reiniciar; fica em `/var/lib/quasarfiles/settings.json`. A porta principal (8445) continua, porque é por ela que a Central confere o painel. O serviço tem `CAP_NET_BIND_SERVICE` só para isso.
 - **Configurações → Servidor** (administradores): mostra a versão instalada, consulta no GitHub se há versão nova e atualiza pelo próprio painel (ver «Atualizar pelo painel»).
 - **Atualizar:** toda tela tem o botão Atualizar, que recalcula os dados (inclusive os tamanhos) com um indicador de carregamento. Se a conexão falhar, tenta mais duas vezes antes de avisar, e os dados anteriores continuam na tela.
@@ -66,7 +73,7 @@ Testado num Debian 12 com systemd (Docker), simulando o lançador da Central: in
 
 Os dois números de versão não coincidem. O que liga um ao outro é o **commit**: a Central passa `NQ_COMMIT`, e a verificação confere que o binário instalado é desse commit. Se não for, aparece um erro indicando a Release que deve ser conferida.
 
-- Um commit com `[sem versao]` na mensagem **não** vira versão (bom para ajustes de README).
+- Um commit com `[sem versao]` na mensagem **não** vira versão, nem na Central nem no painel (bom para ajustes de README). Vale o último commit do push: envie esse ajuste separado das mudanças que devem ser publicadas.
 - Para mudar o começo do número do programa (ex.: `1.0`), edite o arquivo `VERSION`.
 
 ### Publicar
@@ -81,7 +88,7 @@ Na primeira vez, crie o repositório vazio no GitHub e cole o link em `REPO_URL`
 |---|---|
 | `/opt/quasarfiles/` | `bin/quasarfiles`, `bin/qf-helper` (root 755), scripts de manutenção e `VERSION` |
 | `/etc/quasarfiles/quasarfiles.env` | porta, pastas permitidas e TLS (`root:quasarfiles 640`) |
-| `/var/lib/quasarfiles/` | `admin.json` e a área de preparo do smb.conf (do usuário `quasarfiles`) |
+| `/var/lib/quasarfiles/` | `admin.json`, `admins.json`, `permissoes.json` e a área de preparo do smb.conf (do usuário `quasarfiles`) |
 | `/var/lib/quasarfiles-root/backups/` | as 3 últimas versões do programa, para a volta automática |
 | `/etc/samba/backups/` | `smb.conf.original` e as cópias de cada alteração |
 
@@ -120,6 +127,7 @@ internal/samba/      modelo de compartilhamento + validação
 internal/system/     chamadas ao helper (Real) e simulação (Fake)
 internal/auth/       senha, admin do 1º acesso, sessões, limite de tentativas
 internal/update/     versões publicadas no GitHub (consulta)
+internal/files/      leitura, envio, movimentação e exclusão dentro dos compartilhamentos
 internal/web/        rotas, templates e estáticos (htmx 2.0.4 versionado, embutidos no binário)
 deploy/              helper, sudoers, unidade systemd
 scripts/             instalar, atualizar, desinstalar, verificar, lib, build-release

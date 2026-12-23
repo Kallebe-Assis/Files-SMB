@@ -33,6 +33,8 @@ type System interface {
 	SetPassword(ctx context.Context, name, password string) error
 	// CheckPassword confere usuário e senha do Samba (login no painel). nil = senha certa.
 	CheckPassword(ctx context.Context, name, password string) error
+	// InGroup diz se o usuário faz parte do grupo Linux (entradas "@grupo" do smb.conf).
+	InGroup(user, group string) bool
 	SetUserEnabled(ctx context.Context, name string, enabled bool) error
 	DeleteUser(ctx context.Context, name string) error
 	MakeDir(ctx context.Context, path string) error

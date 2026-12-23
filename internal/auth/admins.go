@@ -88,8 +88,16 @@ func (a *Admins) save() error {
 		f.Admins = append(f.Admins, u)
 	}
 	sort.Strings(f.Admins)
-	b, _ := json.MarshalIndent(f, "", "  ")
-	tmp, err := os.CreateTemp(filepath.Dir(a.path), ".admins-*.json")
+	return writeJSON(a.path, f)
+}
+
+// writeJSON grava v em path com troca atômica e permissão 0600.
+func writeJSON(path string, v any) error {
+	b, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".tmp-*.json") // CreateTemp já cria com 0600
 	if err != nil {
 		return err
 	}
@@ -98,12 +106,8 @@ func (a *Admins) save() error {
 		tmp.Close()
 		return err
 	}
-	if err := tmp.Chmod(0o600); err != nil {
-		tmp.Close()
-		return err
-	}
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmp.Name(), a.path)
+	return os.Rename(tmp.Name(), path)
 }

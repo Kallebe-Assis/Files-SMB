@@ -7,6 +7,7 @@ import (
 	"log"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -257,6 +258,7 @@ type shareForm struct {
 	IsNew       bool
 	MakeDir     bool
 	Users       []string
+	Extras      []string // já estão no smb.conf, mas não são usuários listados: grupos (@equipe), contas removidas
 	UsersErr    string
 	Selected    map[string]bool
 	Errors      samba.FieldErrors
@@ -282,6 +284,16 @@ func (s *Server) newShareForm(r *http.Request, sh samba.Share, original string) 
 	return f
 }
 
+// keepExtras mostra no formulário as entradas do "valid users" atual que não estão na lista de usuários.
+// Sem isso, salvar a pasta apagaria a restrição e ela ficaria aberta a todos.
+func (f *shareForm) keepExtras(current []string) {
+	for _, u := range current {
+		if !slices.Contains(f.Users, u) && !slices.Contains(f.Extras, u) {
+			f.Extras = append(f.Extras, u)
+		}
+	}
+}
+
 func (s *Server) shareNew(w http.ResponseWriter, r *http.Request, _ *auth.Session) {
 	f := s.newShareForm(r, samba.NewShare(), "")
 	f.MakeDir = true
@@ -303,7 +315,9 @@ func (s *Server) shareEdit(w http.ResponseWriter, r *http.Request, _ *auth.Sessi
 		s.redirect(w, r, "/shares")
 		return
 	}
-	s.renderPartial(w, "share_form", s.newShareForm(r, samba.FromSection(sec), sec.Name()))
+	f := s.newShareForm(r, samba.FromSection(sec), sec.Name())
+	f.keepExtras(f.Share.ValidUsers)
+	s.renderPartial(w, "share_form", f)
 }
 
 func parseShareForm(r *http.Request) samba.Share {
@@ -350,8 +364,11 @@ func (s *Server) shareSave(w http.ResponseWriter, r *http.Request, _ *auth.Sessi
 		show()
 		return
 	}
+	if sec := doc.Section(original); original != "" && sec != nil {
+		form.keepExtras(samba.FromSection(sec).ValidUsers)
+	}
 	known := map[string]bool{}
-	for _, u := range form.Users {
+	for _, u := range append(slices.Clone(form.Users), form.Extras...) {
 		known[u] = true
 	}
 	var names []string
@@ -445,6 +462,7 @@ type userRow struct {
 	system.User
 	Shares []string
 	Admin  bool
+	Perm   auth.Perm
 }
 
 type usersData struct {
@@ -452,21 +470,10 @@ type usersData struct {
 	Err  string
 }
 
-// userRefs devolve, para cada usuário, os compartilhamentos que ele acessa
-// (explicitamente ou porque o compartilhamento libera todos os usuários) e
-// os que dependem dele (valid users ou force user).
-func userRefs(shares []samba.Share, name string) (access, refs []string) {
+// userRefs devolve os compartilhamentos que citam o usuário (valid users ou force user).
+func userRefs(shares []samba.Share, name string) (refs []string) {
 	for _, sh := range shares {
-		listed := false
-		for _, u := range sh.ValidUsers {
-			if u == name {
-				listed = true
-			}
-		}
-		if listed || (!sh.GuestOK && len(sh.ValidUsers) == 0) {
-			access = append(access, sh.Name)
-		}
-		if listed || sh.ForceUser == name {
+		if slices.Contains(sh.ValidUsers, name) || sh.ForceUser == name {
 			refs = append(refs, sh.Name)
 		}
 	}
@@ -486,8 +493,13 @@ func (s *Server) usersPage(w http.ResponseWriter, r *http.Request, sess *auth.Se
 		shares = samba.List(doc)
 	}
 	for _, u := range users {
-		access, _ := userRefs(shares, u.Name)
-		d.Rows = append(d.Rows, userRow{User: u, Shares: access, Admin: s.admins.Is(u.Name)})
+		var access []string
+		for _, sh := range shares {
+			if !sh.GuestOK && s.sambaAllows(u.Name, sh) {
+				access = append(access, sh.Name)
+			}
+		}
+		d.Rows = append(d.Rows, userRow{User: u, Shares: access, Admin: s.admins.Is(u.Name), Perm: s.perms.Get(u.Name)})
 	}
 	s.render(w, r, "users", s.settingsTab(sess, "Usuários", "users", d))
 }
@@ -569,6 +581,7 @@ func (s *Server) userPasswordSave(w http.ResponseWriter, r *http.Request, _ *aut
 	} else if err := s.sys.SetPassword(ctx, f.Name, r.PostFormValue("password")); err != nil {
 		f.Output = err.Error()
 	} else {
+		s.sessions.DeleteUser(f.Name) // quem entrou com a senha antiga precisa entrar de novo
 		s.setFlash(w, "ok", "Senha de “"+f.Name+"” alterada.")
 		s.redirect(w, r, "/settings/users")
 		return
@@ -608,7 +621,7 @@ func (s *Server) userDelete(w http.ResponseWriter, r *http.Request, _ *auth.Sess
 		s.redirect(w, r, "/settings/users")
 		return
 	}
-	if _, refs := userRefs(samba.List(doc), name); len(refs) > 0 {
+	if refs := userRefs(samba.List(doc), name); len(refs) > 0 {
 		s.setFlash(w, "error", "“"+name+"” ainda está em: "+strings.Join(refs, ", ")+". Tire-o desses compartilhamentos antes de remover.")
 		s.redirect(w, r, "/settings/users")
 		return
@@ -619,6 +632,9 @@ func (s *Server) userDelete(w http.ResponseWriter, r *http.Request, _ *auth.Sess
 		s.sessions.DeleteUser(name)
 		if s.admins.Is(name) {
 			s.admins.Set(name, false)
+		}
+		if err := s.perms.Set(name, auth.Perm{}); err != nil {
+			log.Printf("permissões: não foi possível apagar as de %s: %v", name, err)
 		}
 		s.setFlash(w, "ok", "Usuário “"+name+"” removido.")
 	}

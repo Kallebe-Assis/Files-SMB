@@ -249,6 +249,105 @@
     e.target.closest("form").querySelectorAll("[data-period]").forEach((l) => { l.hidden = !per; });
   });
 
+  // ---------- Enviar arquivos e pastas: um pedido por arquivo, em fila ----------
+  const GRANDE = 8 * 1024 * 1024; // acima disso, pergunta antes se o servidor aceita
+  let envio = null; // { xhr, cancelado } enquanto há envio
+  const tamanho = (b) => {
+    const u = ["B", "KB", "MB", "GB", "TB"];
+    let i = 0;
+    while (b >= 1024 && i < u.length - 1) { b /= 1024; i++; }
+    return b.toLocaleString("pt-BR", { maximumFractionDigits: i ? 1 : 0 }) + " " + u[i];
+  };
+  function enviarUm(url, corpo, andamento) {
+    return new Promise((resolve, reject) => {
+      const x = new XMLHttpRequest();
+      envio.xhr = x;
+      x.open("POST", url);
+      x.setRequestHeader("X-CSRF-Token", JSON.parse(document.body.getAttribute("hx-headers"))["X-CSRF-Token"]);
+      x.setRequestHeader("Content-Type", "application/octet-stream");
+      x.upload.onprogress = (e) => andamento(e.loaded);
+      x.onload = () => {
+        if (!(x.getResponseHeader("Content-Type") || "").includes("json")) {
+          reject(new Error(x.responseURL.includes("/login") ? "Sua sessão terminou. Entre de novo e repita o envio." : "O painel respondeu com erro (" + x.status + ")."));
+          return;
+        }
+        resolve(JSON.parse(x.responseText));
+      };
+      x.onerror = () => reject(new Error("A conexão com o painel caiu. O arquivo em andamento não foi gravado."));
+      x.onabort = () => reject(new Error("cancelado"));
+      x.send(corpo);
+    });
+  }
+  async function enviar(dlg, lista) {
+    if (!lista.length || envio) return;
+    const q = (n) => dlg.querySelector("[data-upload-" + n + "]");
+    const status = q("status"), barra = q("bar"), erros = q("errors");
+    const total = lista.reduce((n, f) => n + f.size, 0);
+    const erro = (t) => { const li = document.createElement("li"); li.textContent = t; erros.append(li); };
+    let feito = 0, ok = 0, pulados = 0, renomeados = 0, falhas = 0;
+    envio = { xhr: null, cancelado: false };
+    erros.textContent = "";
+    q("progress").hidden = false;
+    q("cancel").hidden = false;
+    dlg.querySelectorAll("[data-upload-pick], [data-upload-conflict]").forEach((b) => { b.disabled = true; });
+    for (let i = 0; i < lista.length && !envio.cancelado; i++) {
+      const f = lista[i], nome = f.webkitRelativePath || f.name;
+      const mostra = (n) => {
+        const b = Math.min(feito + n, total);
+        barra.value = total ? b / total : i / lista.length;
+        status.textContent = "Enviando " + (i + 1) + " de " + lista.length + " (" + tamanho(b) + " de " + tamanho(total) + "): " + nome;
+      };
+      mostra(0);
+      const url = "/files/upload?" + new URLSearchParams({ share: dlg.dataset.share, path: dlg.dataset.path, name: nome, size: f.size, conflict: q("conflict").value });
+      try {
+        let r = {};
+        if (f.size > GRANDE) r = await enviarUm(url + "&check=1", null, () => {});
+        if (!r.error && !r.skipped) r = await enviarUm(url, f, mostra);
+        if (r.error) { falhas++; erro(nome + ": " + r.error); }
+        else if (r.skipped) pulados++;
+        else { ok++; if (r.name) renomeados++; }
+      } catch (e) {
+        if (!envio.cancelado) { falhas += lista.length - i; erro(nome + ": " + e.message); }
+        break; // sem conexão ou sem sessão: os próximos falhariam igual
+      }
+      feito += f.size;
+    }
+    const partes = [ok + " enviado(s)"];
+    if (renomeados) partes.push(renomeados + " com nome novo, porque já existia");
+    if (pulados) partes.push(pulados + " pulado(s), porque já existia");
+    if (falhas) partes.push(falhas + " não enviado(s)");
+    status.textContent = (envio.cancelado ? "Envio cancelado: " : "Concluído: ") + partes.join(", ") + ".";
+    if (!envio.cancelado && !falhas) barra.value = 1;
+    envio = null;
+    if (ok) dlg.dataset.changed = "1";
+    q("cancel").hidden = true;
+    dlg.querySelectorAll("[data-upload-pick], [data-upload-conflict]").forEach((b) => { b.disabled = false; });
+  }
+  function fecharEnvio(dlg) {
+    if (envio) return; // durante o envio, só o botão Cancelar envio
+    dlg.close();
+    if (dlg.dataset.changed) location.reload();
+  }
+  document.addEventListener("click", (e) => {
+    const t = e.target, dlg = document.querySelector("[data-upload]");
+    if (!dlg) return;
+    const pick = t.closest("[data-upload-pick]");
+    if (t.closest("[data-upload-open]")) dlg.showModal();
+    else if (pick) dlg.querySelector(pick.dataset.uploadPick === "folder" ? "[data-upload-folder]" : "[data-upload-files]").click();
+    else if (t.closest("[data-upload-cancel]") && envio) { envio.cancelado = true; if (envio.xhr) envio.xhr.abort(); }
+    else if (t.closest("[data-upload-close]") || t === dlg) fecharEnvio(dlg);
+  });
+  document.addEventListener("change", (e) => {
+    if (!e.target.matches("[data-upload-files], [data-upload-folder]")) return;
+    const lista = [...e.target.files];
+    e.target.value = ""; // permite escolher os mesmos arquivos de novo
+    enviar(e.target.closest("[data-upload]"), lista);
+  });
+  document.addEventListener("cancel", (e) => { // tecla Esc
+    if (e.target.matches("[data-upload]")) { e.preventDefault(); fecharEnvio(e.target); }
+  }, true);
+  window.addEventListener("beforeunload", (e) => { if (envio) e.preventDefault(); });
+
   document.addEventListener("DOMContentLoaded", () => localTimes(document));
   if (document.readyState !== "loading") localTimes(document);
   document.body.addEventListener("htmx:afterSettle", (e) => localTimes(document));

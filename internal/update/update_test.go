@@ -25,6 +25,7 @@ func TestGitHub(t *testing.T) {
 		w.Write([]byte(`[
  {"tag_name":"build-aaaaaaa","body":"Nove\n\nCo-Authored-By: x","assets":[{"name":"quasarfiles-0.1.9-linux-amd64.tar.gz","state":"uploaded"}]},
  {"tag_name":"build-bbbbbbb","body":"Dez","assets":[{"name":"quasarfiles-0.1.10-linux-amd64.tar.gz","state":"uploaded"}]},
+ {"tag_name":"build-eeeeeee","body":"Ajuste no README [sem versao]","assets":[{"name":"quasarfiles-0.1.11-linux-amd64.tar.gz","state":"uploaded"}]},
  {"tag_name":"build-ccccccc","body":"sem pacote","assets":[]},
  {"tag_name":"build-ddddddd","draft":true,"assets":[{"name":"quasarfiles-0.1.12-linux-amd64.tar.gz","state":"uploaded"}]},
  {"tag_name":"v9;rm","assets":[{"name":"quasarfiles-9.9.9-linux-amd64.tar.gz","state":"uploaded"}]}]`))
