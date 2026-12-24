@@ -174,6 +174,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /files/download", s.auth(s.fileDownload))
 	mux.Handle("GET /files/zip", s.auth(s.folderZip))
 	mux.Handle("POST /files/upload", s.auth(s.fileUpload))
+	mux.Handle("POST /files/upload/conflicts", s.auth(s.uploadConflicts))
 	mux.Handle("GET /files/move", s.auth(s.moveForm))
 	mux.Handle("POST /files/move", s.auth(s.moveSave))
 	mux.Handle("GET /files/delete", s.auth(s.deleteForm))

@@ -151,6 +151,36 @@ func TestPermissoesDeArquivos(t *testing.T) {
 	}
 }
 
+func TestConferirRepetidos(t *testing.T) {
+	s, h := newTestServer(t)
+	admin, joao := s.sessions.Create("admin", true), s.sessions.Create("joao", false)
+	check := func(x *auth.Session, q, body string) *httptest.ResponseRecorder {
+		return post(h, x, "/files/upload/conflicts?"+q, "application/json", body)
+	}
+	for _, c := range []struct{ q, body, want string }{
+		{"share=rede", `{"names":["novo.txt","Relatório final.txt","Relatório final.pdf","switches/core.cfg","switches/x.cfg","../aberta",""]}`, `"existing":[1,3]`},
+		{"share=rede&path=switches", `{"names":["Relatório final.txt","core.cfg"]}`, `"existing":[1]`},
+		{"share=rede", `{"names":[]}`, `"existing":[]`},
+	} {
+		if w := check(admin, c.q, c.body); w.Code != 200 || !strings.Contains(w.Body.String(), c.want) {
+			t.Errorf("%s %s: %d %s", c.q, c.body, w.Code, w.Body.String())
+		}
+	}
+	for _, c := range []struct {
+		x       *auth.Session
+		q, body string
+		code    int
+	}{
+		{joao, "share=rede", `{"names":["a"]}`, 403}, {admin, "share=aberta", `{"names":["a"]}`, 403}, {admin, "share=nada", `{"names":["a"]}`, 404},
+		{admin, "share=rede&path=../aberta", `{"names":["a"]}`, 409}, {admin, "share=rede&path=nada", `{"names":["a"]}`, 409}, {admin, "share=rede", "x", 400},
+		{admin, "share=rede", `{"names":["a"` + strings.Repeat(`,"a"`, maxCheck) + "]}", 400},
+	} {
+		if w := check(c.x, c.q, c.body); w.Code != c.code || !strings.Contains(w.Body.String(), "error") {
+			t.Errorf("%s: %d %s", c.q, w.Code, w.Body.String())
+		}
+	}
+}
+
 func TestListasDoSamba(t *testing.T) {
 	s, _ := newTestServer(t)
 	s.sys.(*system.Fake).Groups = map[string][]string{"equipe": {"joao"}, "Domain Users": {"maria"}}

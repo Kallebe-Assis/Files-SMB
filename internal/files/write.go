@@ -163,6 +163,33 @@ func CheckPut(root, dir, rel, onConflict string) (skip bool, err error) {
 	return onConflict == Skip, nil
 }
 
+// Existing devolve as posições de rels cujo nome (com a extensão) já existe em dir. Não grava nada.
+func Existing(root, dir string, rels []string) ([]int, error) {
+	dir, err := CleanRel(dir)
+	if err != nil {
+		return nil, err
+	}
+	r, err := os.OpenRoot(root)
+	if err != nil {
+		return nil, err
+	}
+	defer r.Close()
+	if err := isDir(r, dir); err != nil {
+		return nil, err
+	}
+	out := []int{}
+	for i, rel := range rels {
+		rel, err := CleanRel(rel)
+		if err != nil || rel == "." {
+			continue // nome inválido: o próprio envio explica o erro
+		}
+		if _, err := r.Lstat(path.Join(dir, rel)); err == nil {
+			out = append(out, i)
+		}
+	}
+	return out, nil
+}
+
 // Put grava src em dir/rel, criando as subpastas de rel. O conteúdo vai para um arquivo temporário na mesma
 // pasta e só recebe o nome final quando chegou inteiro: um envio cortado não deixa arquivo pela metade.
 func Put(root, dir, rel, onConflict string, m Modes, src io.Reader) (PutResult, error) {

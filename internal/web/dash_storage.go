@@ -139,3 +139,6 @@ func (s *Server) dashStorage(w http.ResponseWriter, r *http.Request, sess *auth.
 	sort.Slice(d.Kinds, func(i, j int) bool { return d.Kinds[i].Bytes > d.Kinds[j].Bytes })
 	s.renderPartial(w, "dash_storage", d)
 }
+
+// FreePct é a parte livre do disco (aparece ao passar o mouse no gráfico).
+func (c diskCard) FreePct() int { return 100 - c.Pct }

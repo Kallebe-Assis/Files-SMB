@@ -16,6 +16,7 @@ Instalado, atualizado e removido pela **Central NQ**, seguindo o contrato (`Samb
   - *Enviar* arquivos ou uma pasta inteira e *excluir* dependem da permissão dada em Configurações → Usuários → Permissões. Administradores têm as duas; usuários comuns começam sem nenhuma. Substituir um arquivo no envio exige a de excluir.
   - *Mover* dentro do mesmo compartilhamento só depende da escrita nele. Para outro compartilhamento, exige excluir na origem e enviar no destino. Nunca substitui o que já existe; entre discos, copia primeiro e depois apaga o original.
   - Não há lixeira: a exclusão é definitiva. Pastas que contêm outro compartilhamento não podem ser movidas nem excluídas.
+  - Dentro de uma pasta, dá para arrastar arquivos e pastas do computador para a tela. Na lista de todos os compartilhamentos (raiz), não. Escolher ou arrastar só monta uma lista; nada é enviado antes de *Confirmar*. A pergunta sobre o que fazer com arquivos que já existem só aparece quando há nomes iguais (nome e extensão), e a escolha vale só para esses.
   - O envio vai para um arquivo temporário (`.quasarfiles-envio-…`) e só ganha o nome final quando chega inteiro. Pastas vazias não são enviadas (o navegador não as informa).
   - O que o painel cria pertence ao usuário `quasarfiles`, com o grupo do compartilhamento e gravável por ele. A pasta precisa ser gravável pelo grupo `sambashare`.
   - Essas permissões valem só no painel: não mudam o que a pessoa faz pela pasta de rede.
@@ -24,6 +25,7 @@ Instalado, atualizado e removido pela **Central NQ**, seguindo o contrato (`Samb
 - **Minha conta:** cada um troca a própria senha (as sessões abertas em outros aparelhos são encerradas). Para usuário do Samba, é a mesma senha das pastas de rede.
 - **Configurações → Domínio** (administradores): nome usado no DNS da rede e opção de atender também na porta 80 (HTTP), para o painel abrir em `http://nome` sem a porta. Liga e desliga sem reiniciar; fica em `/var/lib/quasarfiles/settings.json`. A porta principal (8445) continua, porque é por ela que a Central confere o painel. O serviço tem `CAP_NET_BIND_SERVICE` só para isso.
 - **Configurações → Servidor** (administradores): mostra a versão instalada, consulta no GitHub se há versão nova e atualiza pelo próprio painel (ver «Atualizar pelo painel»).
+- **Animações:** entradas e efeitos curtos ao passar o mouse, feitos em CSS (só a contagem dos números usa o `app.js`). Desligam sozinhos quando o sistema da pessoa pede *reduzir movimento*.
 - **Atualizar:** toda tela tem o botão Atualizar, que recalcula os dados (inclusive os tamanhos) com um indicador de carregamento. Se a conexão falhar, tenta mais duas vezes antes de avisar, e os dados anteriores continuam na tela.
 - **Validar e salvar:** toda alteração é gravada num arquivo temporário e validada com `testparm -s`. Depois o `smb.conf` atual vai para `/etc/samba/backups/` (ficam os 10 mais recentes), o novo é instalado e o `smbcontrol all reload-config` é executado, sem derrubar sessões.
 - **1º acesso:** a primeira tela cria o administrador do painel e depois some. Para recuperar o acesso, rode no servidor:

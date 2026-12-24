@@ -82,20 +82,31 @@
       <button type="button" class="btn" data-upload-pick="folder">Escolher uma pasta</button>
       <input type="file" multiple hidden data-upload-files><input type="file" webkitdirectory multiple hidden data-upload-folder>
     </div>
-    <label class="field">Se o arquivo já existir
-      <select data-upload-conflict>
-        <option value="renomear">Manter os dois (o novo ganha um número)</option>
-        <option value="pular">Pular</option>
-        {{if .Can.Delete}}<option value="substituir">Substituir o que está no servidor</option>{{end}}
-      </select>
-    </label>
+    <p class="hint" data-upload-tip>Você também pode arrastar arquivos e pastas para esta tela.</p>
+    <div class="alert error" role="alert" data-upload-alert hidden></div>
+    <div data-upload-review hidden>
+      <p class="upload-sum" data-upload-sum></p>
+      <ul class="upload-list" data-upload-list></ul>
+      <label class="field upload-conflict" data-upload-dups hidden><span data-upload-dups-text></span>
+        <select data-upload-conflict>
+          <option value="renomear">Manter os dois (o novo ganha um número)</option>
+          <option value="pular">Não enviar os que já existem</option>
+          {{if .Can.Delete}}<option value="substituir">Substituir os que estão no servidor</option>{{end}}
+        </select>
+      </label>
+      <p class="strong">Tem certeza que deseja fazer o upload desses arquivos?</p>
+    </div>
     <div data-upload-progress hidden>
       <p class="wrap" data-upload-status role="status"></p>
       <progress max="1" value="0" data-upload-bar></progress>
       <ul class="upload-errors" data-upload-errors></ul>
     </div>
   </div>
-  <div class="modal-foot"><button type="button" class="btn" data-upload-cancel hidden>Cancelar envio</button></div>
+  <div class="modal-foot" data-upload-foot hidden>
+    <button type="button" class="btn" data-upload-cancel hidden>Cancelar envio</button>
+    <button type="button" class="btn ghost" data-upload-discard hidden>Cancelar</button>
+    <button type="button" class="btn primary" data-upload-confirm hidden>Confirmar</button>
+  </div>
 </dialog>
 {{end}}
 

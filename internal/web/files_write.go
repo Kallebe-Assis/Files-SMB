@@ -152,6 +152,45 @@ func (s *Server) fileUpload(w http.ResponseWriter, r *http.Request, sess *auth.S
 	reply(http.StatusOK, out)
 }
 
+// maxCheck é quantos nomes cabem numa conferência; o navegador manda listas maiores em partes.
+const maxCheck = 1000
+
+// uploadConflicts recebe {"names": [...]} e responde as posições dos que já existem na pasta de destino.
+// É só para a tela perguntar o que fazer: o envio confere de novo na hora de gravar.
+func (s *Server) uploadConflicts(w http.ResponseWriter, r *http.Request, sess *auth.Session) {
+	reply := func(code int, existing []int, msg string) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(code)
+		json.NewEncoder(w).Encode(struct {
+			Existing []int  `json:"existing"`
+			Error    string `json:"error,omitempty"`
+		}{existing, msg})
+	}
+	ctx, cancel := ctxFor(r)
+	defer cancel()
+	q := r.URL.Query()
+	sh, root, msg := s.shareRoot(ctx, sess, q.Get("share"))
+	if root == "" {
+		reply(http.StatusNotFound, nil, msg)
+		return
+	}
+	if !s.rightsOf(sess, sh).Upload {
+		reply(http.StatusForbidden, nil, "Você não tem permissão para enviar arquivos nesta pasta.")
+		return
+	}
+	var in struct{ Names []string }
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<20)).Decode(&in); err != nil || len(in.Names) > maxCheck {
+		reply(http.StatusBadRequest, nil, "Lista de arquivos inválida.")
+		return
+	}
+	existing, err := files.Existing(root, q.Get("path"), in.Names)
+	if err != nil {
+		reply(http.StatusConflict, nil, writeErr(err))
+		return
+	}
+	reply(http.StatusOK, existing, "")
+}
+
 // ---------- Mover e excluir ----------
 
 // target encontra o item pedido e confere se ele pode ser movido ou excluído por esta sessão.

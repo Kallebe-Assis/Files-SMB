@@ -398,3 +398,96 @@ th[aria-sort="descending"] .sort svg { transform: rotate(180deg); }
 [data-upload] progress { width: 100%; height: .6rem; accent-color: var(--accent); }
 .upload-errors { margin: .6rem 0; padding-left: 1.1rem; max-height: 30vh; overflow: auto; color: var(--bad); font-size: .9rem; overflow-wrap: anywhere; }
 [data-upload] [hidden] { display: none; }
+.upload-sum { margin: 0 0 .4rem; }
+.upload-list { list-style: none; margin: 0 0 1rem; padding: 0; max-height: 34vh; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius); }
+.upload-list li { display: flex; align-items: center; gap: .8rem; padding: .4rem .8rem; font-size: .92rem; }
+.upload-list li + li { border-top: 1px solid var(--line-soft); }
+.upload-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.upload-dup { color: var(--bad); font-size: .82rem; white-space: nowrap; }
+.drop-hint { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; padding: 1rem; pointer-events: none; background: rgba(8, 10, 22, .72); }
+.drop-hint p { margin: 0; padding: 1.4rem 2rem; max-width: 100%; overflow-wrap: anywhere; font-size: 1.05rem; text-align: center; background: var(--surface); border: 2px dashed var(--accent); border-radius: var(--radius); }
+.drop-hint.no p { border: 1px solid var(--line); color: var(--muted); }
+
+/* ---------- Movimento: transições e entradas leves em todas as telas ----------
+   Só CSS (e a contagem dos números no app.js). Quem usa "reduzir movimento" no sistema não vê nada disto. */
+.tabs a, .subtabs a { position: relative; border-bottom-color: transparent !important; }
+.tabs a::after, .subtabs a::after { content: ""; position: absolute; left: 0; right: 0; bottom: -2px; height: 2px; background: var(--accent); transform: scaleX(0); }
+
+.tabs a[aria-current="page"]::after, .subtabs a[aria-current="page"]::after { transform: none; }
+.stat { position: relative; }
+.stat::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--accent); transform: scaleX(0); transform-origin: left; }
+.stat:hover::after { transform: none; }
+.live { display: inline-flex; align-items: center; gap: .5rem; }
+.live::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
+tbody tr:hover > td { background: var(--surface-2); }
+tbody tr:hover > td:first-child { box-shadow: inset 2px 0 0 var(--accent); }
+table.bars tr:hover > td { background: none; box-shadow: none; }
+.donut-free { opacity: 0; font-size: 4.4px; fill: var(--ok); }
+.disk-chart svg { display: block; overflow: visible; }
+.disk-chart:hover .donut-used { stroke-width: 6; }
+.disk-chart:hover .donut-text { opacity: 0; }
+.disk-chart:hover .donut-free { opacity: 1; }
+table.bars tbody:hover tr:not(:hover) { opacity: .45; }
+table.bars tr:hover .bar { transform: scaleY(1.5); }
+table.bars tr:hover .bar-fill { filter: brightness(1.2); }
+[data-upload] progress { appearance: none; -webkit-appearance: none; border: 0; border-radius: 99px; overflow: hidden; background: var(--line-soft); }
+[data-upload] progress::-webkit-progress-bar { background: var(--line-soft); }
+[data-upload] progress::-webkit-progress-value { background: var(--accent); border-radius: 99px; }
+[data-upload] progress::-moz-progress-bar { background: var(--accent); border-radius: 99px; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .tabs a[aria-current="page"]::after, .subtabs a[aria-current="page"]::after { animation: barra .3s ease-out; }
+
+  /* Ao passar o mouse */
+  .btn, .link-btn, .copy-icon, .tabs a, .subtabs a, .account-link, .tip.info, .sort, a, .menu-list a, .menu-list button, .pick button, .tree-row, .bar-label a,
+  input, select, tbody td { transition: color .15s, background-color .15s, border-color .15s, box-shadow .15s, filter .15s, transform .12s; }
+  .btn:not(:disabled):active { transform: scale(.96); }
+  .btn.primary:not(:disabled):hover { box-shadow: 0 4px 16px rgba(131, 144, 245, .3); }
+  .btn svg, .copy-icon svg, .tree-ico { transition: transform .3s cubic-bezier(.3, 1.4, .5, 1); }
+  .btn[data-refresh]:hover svg { transform: rotate(90deg); }
+  a.btn.icon-only:hover svg { transform: translateY(2px); }
+  .btn[data-menu]:hover svg, .copy-icon:hover svg, .copy-icon.done svg { transform: scale(1.2); }
+  .btn[data-filters-open]:hover svg { transform: scaleX(.75); }
+  .tree-row:hover .tree-ico { transform: scale(1.15); }
+  .tabs a::after, .subtabs a::after, .stat::after { transition: transform .22s ease-out; }
+  .tabs a:hover::after, .subtabs a:hover::after { transform: scaleX(.5); }
+  .tabs a[aria-current="page"]:hover::after, .subtabs a[aria-current="page"]:hover::after { transform: none; }
+  .donut-used { transition: stroke-width .2s; }
+  .donut-text { transition: opacity .2s; }
+  table.bars tr { transition: opacity .2s; }
+  .bar { transition: transform .2s; }
+  .bar-fill { transition: filter .2s; }
+  [data-upload] progress::-webkit-progress-value { transition: width .25s; }
+
+  /* Entradas */
+  main.container:not(.wide) > :not([data-update]), main.wide .tree-main > * { animation: surge .3s ease-out backwards; }
+  main > :nth-child(2) { animation-delay: .04s; } main > :nth-child(3) { animation-delay: .08s; } main > :nth-child(n+4) { animation-delay: .12s; }
+  .stat { animation: surge .35s ease-out backwards; }
+  .stat:nth-child(2) { animation-delay: .06s; } .stat:nth-child(3) { animation-delay: .12s; } .stat:nth-child(4) { animation-delay: .18s; }
+  .donut-used { animation: rosca .9s cubic-bezier(.3, .8, .3, 1) backwards; }
+  .bar-fill { transform-box: fill-box; transform-origin: left; animation: barra .7s cubic-bezier(.3, .8, .3, 1) backwards; }
+  table.bars tr:nth-child(2) .bar-fill { animation-delay: .06s; } table.bars tr:nth-child(3) .bar-fill { animation-delay: .12s; }
+  table.bars tr:nth-child(4) .bar-fill { animation-delay: .18s; } table.bars tr:nth-child(5) .bar-fill { animation-delay: .24s; }
+  table.bars tr:nth-child(n+6) .bar-fill { animation-delay: .3s; }
+  table:not(.bars) > tbody > tr:nth-child(-n+12) { animation: aparece .3s ease-out backwards; }
+  table:not(.bars) > tbody > tr:nth-child(2) { animation-delay: .03s; } table:not(.bars) > tbody > tr:nth-child(3) { animation-delay: .06s; }
+  table:not(.bars) > tbody > tr:nth-child(4) { animation-delay: .09s; } table:not(.bars) > tbody > tr:nth-child(5) { animation-delay: .12s; }
+  table:not(.bars) > tbody > tr:nth-child(6) { animation-delay: .15s; } table:not(.bars) > tbody > tr:nth-child(n+7):nth-child(-n+12) { animation-delay: .18s; }
+  .tree ul.abrindo > li { animation: desce .18s ease-out backwards; }
+  .menu.open .menu-list { animation: menu .14s ease-out; transform-origin: top right; }
+  .tip:hover > .tip-box, .tip:focus > .tip-box, .tip:focus-within > .tip-box { animation: desce .15s ease-out; }
+  .modal-backdrop, dialog.modal::backdrop, .loading-overlay.show, .loading-overlay.htmx-request, .drop-hint { animation: aparece .18s ease-out; }
+  .modal-backdrop .modal, dialog.modal[open], .drop-hint p { animation: janela .22s cubic-bezier(.2, .9, .3, 1); }
+  #modal.aberto .modal-backdrop, #modal.aberto .modal { animation: none; } /* só trocou o conteúdo: não abre de novo */
+  .upload-list li:nth-child(-n+12) { animation: aparece .2s ease-out; }
+  .alert { animation: desce .25s ease-out; }
+  .live::before { animation: vivo 2.4s ease-out infinite; }
+}
+@keyframes surge { from { opacity: 0; transform: translateY(8px); } }
+@keyframes aparece { from { opacity: 0; } }
+@keyframes desce { from { opacity: 0; transform: translateY(-5px); } }
+@keyframes menu { from { opacity: 0; transform: scale(.94); } }
+@keyframes janela { from { opacity: 0; transform: translateY(12px) scale(.98); } }
+@keyframes rosca { from { stroke-dasharray: 0 100; } }
+@keyframes barra { from { transform: scaleX(0); } }
+@keyframes vivo { 0% { box-shadow: 0 0 0 0 rgba(134, 201, 164, .5); } 60%, 100% { box-shadow: 0 0 0 7px rgba(134, 201, 164, 0); } }

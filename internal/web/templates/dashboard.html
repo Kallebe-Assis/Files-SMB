@@ -12,19 +12,19 @@
 <div class="summary">
   <div class="stat">
     <span class="label">Servidor Samba</span>
-    {{if eq $d.Service.Smbd "active"}}<span class="value">Ativo</span>{{else}}<span class="value st bad">{{estado $d.Service.Smbd}}</span>{{end}}
+    {{if eq $d.Service.Smbd "active"}}<span class="value live">Ativo</span>{{else}}<span class="value st bad">{{estado $d.Service.Smbd}}</span>{{end}}
     <span class="sub">NetBIOS (nmbd): {{estado $d.Service.Nmbd}}</span>
   </div>
   <div class="stat">
     <span class="label">{{if .IsAdmin}}Pastas compartilhadas{{else}}Suas pastas{{end}}</span>
-    <span class="value">{{$d.SharesCount}}</span>
+    <span class="value" data-conta>{{$d.SharesCount}}</span>
     {{if .IsAdmin}}<a class="sub" href="/shares">Gerenciar</a>{{else}}<a class="sub" href="/files">Ver arquivos</a>{{end}}
   </div>
   {{if .IsAdmin}}
   <div class="stat">
     <span class="label">Usuários</span>
     {{if $d.UsersErr}}<span class="value">—</span><span class="sub err">{{$d.UsersErr}}</span>
-    {{else}}<span class="value">{{$d.UsersCount}}</span><span class="sub">{{$d.AdminsCount}} administrador(es){{if $d.UsersDisabled}} · {{$d.UsersDisabled}} bloqueado(s){{end}}</span>{{end}}
+    {{else}}<span class="value" data-conta>{{$d.UsersCount}}</span><span class="sub">{{$d.AdminsCount}} administrador(es){{if $d.UsersDisabled}} · {{$d.UsersDisabled}} bloqueado(s){{end}}</span>{{end}}
   </div>
   {{end}}
   <div class="stat">
