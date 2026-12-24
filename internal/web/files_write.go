@@ -16,6 +16,7 @@ import (
 	"syscall"
 
 	"github.com/Kallebe-Assis/Files-SMB/internal/auth"
+	"github.com/Kallebe-Assis/Files-SMB/internal/aviso"
 	"github.com/Kallebe-Assis/Files-SMB/internal/files"
 	"github.com/Kallebe-Assis/Files-SMB/internal/samba"
 )
@@ -41,11 +42,10 @@ func writeErr(err error) string {
 	case errors.Is(err, context.Canceled):
 		return "A operação foi cancelada."
 	}
-	msg := []rune(err.Error())
-	if len(msg) > 0 {
-		msg[0] = []rune(strings.ToUpper(string(msg[0])))[0]
+	if t := aviso.Texto(err); t != "" {
+		return ponto(maiuscula(t))
 	}
-	return strings.TrimSuffix(string(msg), ".") + "."
+	return falha("A operação não foi concluída", err)
 }
 
 // dropIndex descarta os índices depois de uma alteração feita pelo painel.
@@ -107,6 +107,9 @@ func (s *Server) fileUpload(w http.ResponseWriter, r *http.Request, sess *auth.S
 	case conflict != files.Replace && conflict != files.Skip:
 		conflict = files.KeepBoth
 	}
+	if l := loteDe(r, sess); l != "" && q.Get("check") == "1" {
+		s.ativ.comeca(l)() // a conferência também mantém a lista viva
+	}
 	dir, name := q.Get("path"), q.Get("name")
 	skip, err := files.CheckPut(root, dir, name, conflict)
 	if err != nil {
@@ -129,6 +132,12 @@ func (s *Server) fileUpload(w http.ResponseWriter, r *http.Request, sess *auth.S
 		reply(http.StatusOK, uploadReply{})
 		return
 	}
+	lote := loteDe(r, sess)
+	if q.Get("fim") == "1" { // último da lista: não há mais o que esperar depois dele
+		s.ativ.fimDoLote(lote)
+		lote = ""
+	}
+	defer s.ativ.comeca(lote)()
 	res, err := files.Put(root, dir, name, conflict, modesOf(sh), liveBody{r.Body, live})
 	if err != nil {
 		log.Printf("envio: %s/%s de %s falhou: %v", sh.Name, path.Join(dir, name), sess.User, err)
@@ -217,7 +226,7 @@ func (s *Server) findTarget(ctx context.Context, sess *auth.Session, share, rel 
 		return target{}, writeErr(err)
 	}
 	if doc, err := s.loadConf(ctx); err != nil {
-		return target{}, "Não foi possível ler o smb.conf: " + err.Error()
+		return target{}, falha("Não foi possível ler a configuração do Samba", err)
 	} else if x := holdsShare(samba.List(doc), sh, rel); x != "" {
 		return target{}, "Essa pasta faz parte do compartilhamento “" + x + "” e não pode ser movida nem excluída por aqui."
 	}
@@ -355,6 +364,7 @@ func (s *Server) moveSave(w http.ResponseWriter, r *http.Request, sess *auth.Ses
 	}
 	live := s.keepAlive(w, sess)
 	live.extend()
+	defer s.ativ.comeca("")()
 	rel, err := files.Move(r.Context(), t.Root, t.Rel, root, dir, modesOf(dst), live.extend)
 	s.dropIndex()
 	if err != nil && !errors.Is(err, files.ErrLeftover) {
@@ -432,6 +442,7 @@ func (s *Server) deleteSave(w http.ResponseWriter, r *http.Request, sess *auth.S
 	}
 	live := s.keepAlive(w, sess)
 	live.extend()
+	defer s.ativ.comeca("")()
 	n, err := files.Remove(r.Context(), t.Root, t.Rel, live.extend)
 	s.dropIndex()
 	log.Printf("excluir: %s excluiu %s/%s (%d itens) de %s (%v)", sess.User, t.Share.Name, t.Rel, n, clientIP(r), errOK(err))
@@ -469,7 +480,7 @@ func (s *Server) userPermsSave(w http.ResponseWriter, r *http.Request, sess *aut
 		return
 	}
 	if err := s.perms.Set(f.Name, f.Perm); err != nil {
-		f.Err = "Não foi possível gravar: " + err.Error()
+		f.Err = falha("Não foi possível gravar", err)
 		s.renderPartial(w, "user_perms", f)
 		return
 	}

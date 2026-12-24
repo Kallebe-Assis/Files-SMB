@@ -10,7 +10,7 @@
   </div>
 </div>
 
-{{with $d.Err}}<div class="alert error">Não foi possível ler o smb.conf: {{.}}</div>{{end}}
+{{with $d.Err}}<div class="alert error">{{.}}</div>{{end}}
 
 <section class="panel flush has-menus">
 {{if $d.Rows}}
@@ -29,7 +29,7 @@
       {{else if eq .Health "denied"}}<span class="st bad" title="O painel (grupo sambashare) não consegue entrar nesta pasta ou numa pasta acima dela.">Sem permissão</span>
       {{else}}<span class="st bad">Não é pasta</span>{{end}}
     </td>
-    <td>{{if eq .Health "ok"}}<span hx-get="/shares/stats?name={{.Name}}" hx-trigger="load" hx-swap="innerHTML"><span class="muted">calculando…</span></span>{{else}}<span class="muted">—</span>{{end}}</td>
+    <td>{{if eq .Health "ok"}}<span hx-get="/shares/stats?name={{.Name}}" hx-trigger="load" hx-swap="innerHTML"><span class="osso p" role="status" aria-label="Calculando"></span></span>{{else}}<span class="muted">—</span>{{end}}</td>
     <td>{{if .ReadOnly}}Somente leitura{{else}}Leitura e escrita{{end}}</td>
     <td>{{if .GuestOK}}Público{{else if .ValidUsers}}<span class="tip" tabindex="0">{{len .ValidUsers}} usuário{{if gt (len .ValidUsers) 1}}s{{end}}<span class="tip-box" role="tooltip">{{join .ValidUsers ", "}}</span></span>{{else}}Todos{{end}}</td>
     <td>
@@ -43,7 +43,7 @@
         <div class="menu-list" role="menu">
           {{if eq .Health "ok"}}<a href="/files/browse?share={{.Name}}" role="menuitem">Arquivos</a>{{end}}
           <button type="button" role="menuitem" hx-get="/shares/edit?name={{.Name}}" hx-target="#modal">Editar</button>
-          <form hx-post="/shares/delete" hx-confirm="Excluir o compartilhamento “{{.Name}}”? A pasta e os arquivos no disco NÃO são apagados.">
+          <form hx-post="/shares/delete" hx-confirm="Ele deixa de aparecer na rede. A pasta e os arquivos no disco não são apagados." data-confirm-title="Excluir o compartilhamento “{{.Name}}”?" data-confirm-ok="Excluir" data-confirm-danger>
             <input type="hidden" name="name" value="{{.Name}}">
             <button class="danger" type="submit" role="menuitem">Excluir</button>
           </form>

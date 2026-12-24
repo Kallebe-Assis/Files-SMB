@@ -87,7 +87,7 @@ func (s *Server) rootOf(sh samba.Share) (string, string) {
 func (s *Server) shareRoot(ctx context.Context, sess *auth.Session, name string) (samba.Share, string, string) {
 	shares, err := s.visibleShares(ctx, sess)
 	if err != nil {
-		return samba.Share{}, "", "Não foi possível ler o smb.conf: " + err.Error()
+		return samba.Share{}, "", falha("Não foi possível ler a configuração do Samba", err)
 	}
 	for _, sh := range shares {
 		if sh.Name == name {
@@ -194,7 +194,7 @@ func (s *Server) filesPage(w http.ResponseWriter, r *http.Request, sess *auth.Se
 		case errors.Is(err, fs.ErrPermission):
 			d.Err = "O painel não tem permissão para ler esta pasta."
 		case err != nil:
-			d.Err = "Não foi possível ler a pasta: " + err.Error()
+			d.Err = falha("Não foi possível ler a pasta", err)
 		default:
 			d.Listing = l
 		}
@@ -235,7 +235,7 @@ func (s *Server) shareStats(w http.ResponseWriter, r *http.Request, sess *auth.S
 	}
 	idx, err := s.shareIndex(root)
 	if err != nil {
-		s.renderPartial(w, "share_stats", statsView{Err: "não foi possível contar: " + err.Error()})
+		s.renderPartial(w, "share_stats", statsView{Err: falha("Não foi possível contar", err)})
 		return
 	}
 	s.renderPartial(w, "share_stats", statsView{Totals: idx.Totals})
@@ -319,7 +319,7 @@ func (s *Server) explorerPage(w http.ResponseWriter, r *http.Request, sess *auth
 	}
 	shares, err := s.visibleShares(ctx, sess)
 	if err != nil {
-		d.Err = "Não foi possível ler o smb.conf: " + err.Error()
+		d.Err = falha("Não foi possível ler a configuração do Samba", err)
 	}
 	d.Shares = shares
 
@@ -402,7 +402,7 @@ func (s *Server) explorerPage(w http.ResponseWriter, r *http.Request, sess *auth
 			}
 			idx, err := s.shareIndex(root)
 			if err != nil {
-				d.Errs = append(d.Errs, sh.Name+": "+err.Error())
+				d.Errs = append(d.Errs, falha("Não foi possível pesquisar em "+sh.Name, err))
 				continue
 			}
 			d.Partial = d.Partial || idx.Totals.Partial
@@ -468,7 +468,7 @@ func (s *Server) explorerSummary(w http.ResponseWriter, r *http.Request, sess *a
 		}
 		idx, err := s.shareIndex(root)
 		if err != nil {
-			row.Err = err.Error()
+			row.Err = falha("Não foi possível ler a pasta", err)
 			d.Shares = append(d.Shares, row)
 			continue
 		}

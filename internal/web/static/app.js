@@ -72,8 +72,54 @@
   document.body.addEventListener('htmx:afterSwap', (e) => {
     if (e.detail.target.id !== 'modal') return;
     syncGuest(e.detail.target);
+    preparaPassos(e.detail.target);
     const first = e.detail.target.querySelector('[autofocus]');
     if (first) first.focus();
+  });
+
+  // ---------- Janela de confirmação e de aviso (no lugar do confirm/alert do navegador) ----------
+  let responder = null;
+  function perguntar({ titulo, texto, corpo, ok, perigo, soAviso }) {
+    const dlg = document.getElementById("confirm"), sim = dlg.querySelector("[data-confirm-yes]"), nao = dlg.querySelector("[data-confirm-no]");
+    if (responder) responder(false);
+    dlg.querySelector("h2").textContent = titulo;
+    const alvo = dlg.querySelector("[data-confirm-text]");
+    if (corpo) alvo.replaceChildren(corpo);
+    else alvo.textContent = texto || "";
+    sim.textContent = ok || "Continuar";
+    sim.classList.toggle("perigo", !!perigo);
+    sim.classList.toggle("segurar", !!perigo);
+    if (perigo) { sim.dataset.segurar = "1200"; sim.textContent = "Segure para " + (ok || "continuar").toLowerCase(); }
+    else delete sim.dataset.segurar;
+    nao.hidden = !!soAviso;
+    if (!dlg.open) dlg.showModal();
+    (perigo ? nao : sim).focus(); // Enter sem ler não pode apagar nada
+    return new Promise((r) => { responder = r; });
+  }
+  const avisar = (titulo, texto) => perguntar({ titulo, texto, ok: "Entendi", soAviso: true });
+  function fecharPergunta(valor) {
+    const r = responder;
+    responder = null;
+    document.getElementById("confirm").close();
+    if (r) r(valor);
+  }
+  document.addEventListener("click", (e) => {
+    if (e.target.closest("[data-confirm-yes]")) fecharPergunta(true);
+    else if (e.target.closest("[data-confirm-no]") || e.target.id === "confirm") fecharPergunta(false);
+  });
+  document.addEventListener("segurado", (e) => { if (e.target.matches("[data-confirm-yes]")) fecharPergunta(true); });
+  document.addEventListener("cancel", (e) => { // tecla Esc
+    if (e.target.id === "confirm") { e.preventDefault(); fecharPergunta(false); }
+  }, true);
+  document.body.addEventListener("htmx:confirm", async (e) => {
+    if (!e.detail.question) return; // dispara em todo pedido; só interessa quem tem hx-confirm
+    e.preventDefault();
+    const el = e.detail.elt, modelo = el.querySelector("template[data-confirm-body]");
+    const sim = await perguntar({
+      titulo: el.dataset.confirmTitle || "Confirmar?", texto: e.detail.question, corpo: modelo && modelo.content.cloneNode(true),
+      ok: el.dataset.confirmOk, perigo: el.hasAttribute("data-confirm-danger"),
+    });
+    if (sim) e.detail.issueRequest(true);
   });
 
   // ---------- Horário no fuso do navegador ----------
@@ -143,6 +189,8 @@
   async function refresh(btn) {
     const ov = loading();
     ov.classList.add("show");
+    let certo = false;
+    botaoAnda(btn);
     btn.disabled = true;
     try {
       const [{ res, texto }] = await Promise.all([buscarTela(), espera(1000)]);
@@ -153,11 +201,13 @@
       if (window.htmx) window.htmx.process(atual);
       localTimes(atual);
       contar(atual);
+      certo = true;
     } catch (e) {
       avisoTela(e.name === "AbortError" ? "O painel demorou demais para responder. Tente de novo." : "O painel não respondeu depois de 3 tentativas. Confira a rede ou se ele está reiniciando. Os dados abaixo são os de antes.");
     } finally {
       ov.classList.remove("show");
       btn.disabled = false;
+      botaoAcaba(btn, certo);
     }
   }
   document.addEventListener("click", (e) => {
@@ -183,7 +233,7 @@
         if (!res.ok) throw new Error(res.status);
         kids.innerHTML = await res.text();
       } catch (err) {
-        alert("Não foi possível abrir a pasta.");
+        avisar("Não foi possível abrir a pasta", "Confira a conexão com o painel e tente de novo.");
         return;
       } finally {
         b.disabled = false;
@@ -196,20 +246,37 @@
 
   // ---------- Atualização pelo painel: acompanha o andamento, inclusive enquanto o painel reinicia ----------
   let watching = false, voltou = 0;
+  function trocarSeMudou(de, para, sel) {
+    const a = de.querySelector(sel), b = para.querySelector(sel);
+    if (a && b && a.innerHTML !== b.innerHTML) { a.innerHTML = b.innerHTML; return true; }
+    return false;
+  }
+  function fimAtualizacao(el, conteudo) {
+    const caixa = el.parentElement;
+    el.replaceWith(conteudo);
+    const b = caixa.querySelector(".btn");
+    if (b) b.focus();
+  }
   async function watchUpdate() {
     const el = document.querySelector("[data-update-watch]");
     if (!el || watching) return;
     watching = true;
-    const aviso = (t) => { const n = el.querySelector("[data-update-note]"); if (n) n.textContent = t; };
+    // Sem resposta do painel: ele está na última fase (reiniciar e verificar).
+    const reiniciando = (t) => {
+      el.querySelector("[data-update-note]").textContent = t;
+      const fases = [...el.querySelectorAll("[data-update-phases] li")];
+      fases.forEach((li, i) => { li.className = i === fases.length - 1 ? "now" : "ok"; });
+    };
     try {
       const res = await fetch("/settings/server/status", { credentials: "same-origin" });
       if (!res.redirected && res.ok) {
-        const pre = el.querySelector("details");
-        const aberto = pre && pre.open;
-        el.outerHTML = await res.text();
-        if (!document.querySelector("[data-update-watch]")) { location.reload(); return; } // terminou sem reiniciar o painel
-        const novo = document.querySelector("[data-update] details");
-        if (novo && aberto) novo.open = true;
+        const caixa = document.createElement("div");
+        caixa.innerHTML = await res.text();
+        const novo = caixa.firstElementChild;
+        if (!novo.hasAttribute("data-update-watch")) { fimAtualizacao(el, novo); return; } // terminou com a sessão aberta
+        trocarSeMudou(el, novo, "[data-update-note]");
+        trocarSeMudou(el, novo, "[data-update-phases]");
+        if (trocarSeMudou(el, novo, "[data-update-log]")) { const l = el.querySelector("[data-update-log]"); l.scrollTop = l.scrollHeight; }
         voltou = 0;
         return;
       }
@@ -217,15 +284,12 @@
       // O painel reiniciou e a sessão acabou: espera ficar estável antes de concluir.
       const h = await (await fetch("/api/v1/health")).json();
       voltou++;
-      if (voltou < 5) { aviso("O painel voltou. Conferindo…"); return; }
+      if (voltou < 5) { reiniciando("O painel voltou. Conferindo…"); return; }
       const certo = h.version === el.dataset.updateWatch;
-      el.removeAttribute("data-update-watch");
-      el.innerHTML = "<h3></h3><p class=\"muted\"></p><a class=\"btn primary\" href=\"/login\">Entrar de novo</a>";
-      el.querySelector("h3").textContent = certo ? "Files-SMB atualizado para a versão " + h.version : "A atualização não foi concluída";
-      el.querySelector("p").textContent = certo ? "O painel reiniciou, por isso é preciso entrar de novo." : "A versão " + h.version + " continua instalada. Entre de novo para ver o registro nesta aba.";
+      fimAtualizacao(el, document.getElementById(certo ? "upd-ok" : "upd-falhou").content.cloneNode(true));
     } catch (err) {
       voltou = 0;
-      aviso("O painel está reiniciando…");
+      reiniciando("O painel está reiniciando…");
     } finally {
       watching = false;
     }
@@ -441,6 +505,11 @@
     const status = parte(dlg, "status"), barra = parte(dlg, "bar"), erros = parte(dlg, "errors"), escolha = parte(dlg, "conflict").value;
     const total = lista.reduce((n, x) => n + x.f.size, 0), usados = new Set();
     const erro = (t) => { const li = document.createElement("li"); li.textContent = t; erros.append(li); };
+    const lote = Date.now().toString(36) + Math.random().toString(36).slice(2);
+    const botao = parte(dlg, "confirm");
+    botao.hidden = false;
+    botaoAnda(botao);
+    botao.classList.add("com-parte");
     let feito = 0, ok = 0, pulados = 0, renomeados = 0, falhas = 0;
     erros.textContent = "";
     parte(dlg, "tip").hidden = true;
@@ -451,13 +520,15 @@
       const mostra = (n) => {
         const b = Math.min(feito + n, total);
         barra.value = total ? b / total : i / lista.length;
+        botao.textContent = Math.floor(barra.value * 100) + "%";
+        botao.style.setProperty("--parte", String(Math.max(barra.value, 0.02)));
         status.textContent = "Enviando " + (i + 1) + " de " + lista.length + " (" + tamanho(b) + " de " + tamanho(total) + "): " + nome;
       };
       mostra(0);
       // A escolha só vale para os que foram mostrados como "já existe"; no resto, nunca apaga nem pula nada.
       const conflict = existe && !usados.has(nome) ? escolha : "renomear";
       usados.add(nome);
-      const url = "/files/upload?" + new URLSearchParams({ share: dlg.dataset.share, path: dlg.dataset.path, name: nome, size: f.size, conflict });
+      const url = "/files/upload?" + new URLSearchParams({ share: dlg.dataset.share, path: dlg.dataset.path, name: nome, size: f.size, conflict, lote, ...(i === lista.length - 1 && { fim: 1 }) });
       try {
         let r = {};
         if (f.size > GRANDE) r = await enviarUm(url + "&check=1", null, () => {});
@@ -477,6 +548,7 @@
     if (falhas) partes.push(falhas + " com falha");
     status.textContent = (envio.cancelado ? "Envio cancelado: " : "Concluído: ") + partes.join(", ") + ".";
     if (!envio.cancelado && !falhas) barra.value = 1;
+    const cancelado = envio.cancelado;
     envio = null;
     if (ok) dlg.dataset.changed = "1";
     parte(dlg, "cancel").hidden = true;
@@ -484,6 +556,10 @@
     parte(dlg, "conflict").selectedIndex = 0; // "Substituir" nunca fica marcado para a próxima lista
     mostrarFila(dlg);
     parte(dlg, "tip").hidden = true;
+    parte(dlg, "foot").hidden = botao.hidden = false;
+    botao.disabled = true;
+    botaoAcaba(botao, !falhas && !cancelado);
+    setTimeout(() => { botao.disabled = false; if (dlg.open && !envio) mostrarFila(dlg); }, 1500);
   }
   function abrirEnvio(dlg) {
     if (dlg.open) return;
@@ -585,6 +661,224 @@
   });
   window.addEventListener("beforeunload", (e) => { if (envio) e.preventDefault(); });
 
+  // ---------- Segurar para confirmar: só age quando a barra enche. Soltar antes cancela ----------
+  let segurando = null;
+  function soltar() {
+    if (!segurando) return;
+    clearTimeout(segurando.fim);
+    segurando.b.classList.remove("segurando");
+    segurando = null;
+  }
+  function segurar(b) {
+    if (b.disabled || segurando) return;
+    if (b.form && b.type === "submit" && !b.form.reportValidity()) return;
+    const ms = Number(b.dataset.segurar) || 1200;
+    b.style.setProperty("--tempo", ms + "ms");
+    b.classList.remove("cheio");
+    b.classList.add("segurando");
+    segurando = { b, fim: setTimeout(() => {
+      soltar();
+      b.classList.add("cheio");
+      if (b.type === "submit") { b.dataset.liberado = "1"; b.form.requestSubmit(b); setTimeout(() => { delete b.dataset.liberado; b.classList.remove("cheio"); }, 0); }
+      else { b.classList.remove("cheio"); b.dispatchEvent(new Event("segurado", { bubbles: true })); }
+    }, ms) };
+  }
+  const botaoSegurar = (e) => e.target.closest && e.target.closest("[data-segurar]");
+  document.addEventListener("pointerdown", (e) => { const b = botaoSegurar(e); if (b && e.button === 0) segurar(b); });
+  ["pointerup", "pointercancel", "blur"].forEach((n) => window.addEventListener(n, soltar));
+  document.addEventListener("pointerout", (e) => { if (segurando && e.target === segurando.b && !segurando.b.contains(e.relatedTarget)) soltar(); });
+  document.addEventListener("contextmenu", (e) => { if (botaoSegurar(e)) e.preventDefault(); });
+  document.addEventListener("keydown", (e) => {
+    const b = botaoSegurar(e);
+    if (!b || (e.key !== " " && e.key !== "Enter")) return;
+    e.preventDefault();
+    if (!e.repeat) segurar(b);
+  });
+  document.addEventListener("keyup", (e) => { if (botaoSegurar(e)) { e.preventDefault(); soltar(); } });
+  document.addEventListener("click", (e) => { const b = botaoSegurar(e); if (b && !b.dataset.liberado) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+  document.addEventListener("submit", (e) => { // Enter num campo não pula a confirmação
+    const b = e.target.querySelector("button[type=submit][data-segurar]");
+    if (b && !b.dataset.liberado) { e.preventDefault(); e.stopImmediatePropagation(); }
+  }, true);
+
+  // ---------- O próprio botão mostra o andamento e termina em sucesso ou erro ----------
+  function botaoAnda(b) {
+    if (!b || !b.classList.contains("btn") || b.classList.contains("icon-only") || b.dataset.texto) return;
+    b.dataset.texto = b.innerHTML;
+    b.style.minWidth = b.offsetWidth + "px";
+    b.classList.add("andando");
+  }
+  function botaoAcaba(b, certo) {
+    if (!b || !b.dataset.texto) return;
+    b.classList.remove("andando", "com-parte");
+    b.style.removeProperty("--parte");
+    b.classList.add(certo ? "feito" : "falhou");
+    b.textContent = certo ? "Pronto" : "Não deu certo";
+    setTimeout(() => {
+      if (!b.dataset.texto) return;
+      b.innerHTML = b.dataset.texto;
+      delete b.dataset.texto;
+      b.classList.remove("feito", "falhou");
+      b.style.minWidth = "";
+    }, 1500);
+  }
+  const botaoDo = (d) => (d.elt.matches("form") ? d.elt.querySelector("button[type=submit]") : d.elt.matches("button") ? d.elt : null);
+  document.body.addEventListener("htmx:beforeRequest", (e) => {
+    const b = botaoDo(e.detail);
+    if (b && (b.type === "submit" || b.dataset.mostra !== undefined)) botaoAnda(b);
+  });
+  document.body.addEventListener("htmx:afterRequest", (e) => { const b = botaoDo(e.detail); if (b && b.isConnected) botaoAcaba(b, e.detail.successful); });
+  document.addEventListener("submit", (e) => { if (!e.defaultPrevented && !e.target.matches("[hx-post], [hx-get]")) botaoAnda(e.target.querySelector("button[type=submit]")); });
+  window.addEventListener("pageshow", (e) => { if (e.persisted) location.reload(); }); // voltar no navegador: sem botão preso
+
+  // ---------- Pesquisa que abre pelo ícone ----------
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-busca-abre]");
+    if (!b) return;
+    const f = b.closest("form"), campo = f.querySelector("input[type=search]");
+    if (!f.classList.contains("aberta")) { f.classList.add("aberta"); b.setAttribute("aria-expanded", "true"); campo.focus(); }
+    else if (campo.value.trim()) f.requestSubmit();
+    else { f.classList.remove("aberta"); b.setAttribute("aria-expanded", "false"); }
+  });
+  document.addEventListener("focusout", (e) => {
+    const f = e.target.matches("[data-busca] input[type=search]") && e.target.form;
+    if (!f || e.target.value.trim() || f.contains(e.relatedTarget)) return;
+    f.classList.remove("aberta");
+    f.querySelector("[data-busca-abre]").setAttribute("aria-expanded", "false");
+  });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && e.target.matches("[data-busca] input[type=search]")) { e.target.value = ""; e.target.blur(); } });
+
+  // ---------- Remover o Files-SMB: uma etapa por vez ----------
+  function passo(form, n) {
+    const total = form.querySelectorAll("[data-passo]").length;
+    n = Math.min(Math.max(n, 1), total);
+    form.dataset.passos = n;
+    form.querySelectorAll("[data-passo]").forEach((s) => { s.hidden = Number(s.dataset.passo) !== n; });
+    form.querySelectorAll(".trilha li").forEach((li, i) => { li.className = i + 1 < n ? "feita" : i + 1 === n ? "agora" : ""; });
+    form.querySelector("[data-passo-volta]").hidden = n === 1;
+    const vai = form.querySelector("[data-passo-vai]");
+    vai.hidden = n === total;
+    vai.textContent = n === 1 ? "Continuar sem outro backup" : "Continuar";
+  }
+  function preparaPassos(raiz) { const f = raiz.querySelector("form[data-passos]"); if (f) passo(f, Number(f.dataset.passos)); }
+  function avancaPasso(form) {
+    const n = Number(form.dataset.passos), sec = form.querySelector('[data-passo="' + n + '"]'), frase = sec.querySelector("[data-frase]");
+    if (frase) {
+      const pedida = form.querySelector('[name="mode"]:checked').value === "arquivos" ? "APAGAR ARQUIVOS" : "DESINSTALAR";
+      frase.setCustomValidity(frase.value.trim() === pedida ? "" : "Digite exatamente: " + pedida);
+    }
+    if ([...sec.querySelectorAll("input")].every((i) => i.reportValidity())) passo(form, n + 1);
+  }
+  document.addEventListener("click", (e) => {
+    const vai = e.target.closest("[data-passo-vai]"), volta = e.target.closest("[data-passo-volta]");
+    if (vai) avancaPasso(vai.form);
+    else if (volta) passo(volta.form, Number(volta.form.dataset.passos) - 1);
+  });
+  document.addEventListener("input", (e) => { if (e.target.matches("[data-frase]")) e.target.setCustomValidity(""); });
+  document.addEventListener("keydown", (e) => {
+    const f = e.key === "Enter" && e.target.matches("form[data-passos] input") && e.target.form;
+    if (f) { e.preventDefault(); avancaPasso(f); }
+  });
+  // Acompanha a remoção. Quando o painel deixa de responder, ela terminou.
+  let semResposta = 0;
+  setInterval(async () => {
+    const el = document.querySelector("[data-remove-watch]");
+    if (!el) return;
+    try {
+      const res = await fetch("/settings/server/remove/status", { credentials: "same-origin" });
+      if (res.redirected || !res.ok) throw new Error(res.status);
+      semResposta = 0;
+      const caixa = document.createElement("div");
+      caixa.innerHTML = await res.text();
+      el.replaceWith(caixa.firstElementChild);
+    } catch (err) {
+      const fim = document.getElementById("removido");
+      if (++semResposta >= 3 && fim) el.replaceWith(fim.content.cloneNode(true));
+    }
+  }, 2000);
+
+  // ---------- Atualização em andamento: avisa todas as telas e segura as ações ----------
+  const faixa = document.getElementById("manutencao");
+  let travado = false, caiu = false;
+  const textoFaixa = (t) => { const s = faixa.querySelector("[data-manut-texto]"); if (s.textContent !== t) s.textContent = t; };
+  async function verAviso() {
+    if (!faixa) return;
+    try {
+      const a = await (await fetch("/api/v1/aviso", { cache: "no-store" })).json();
+      if (a.atualizando) {
+        travado = true;
+        textoFaixa("O painel está sendo atualizado. Termine de ler com calma: as alterações voltam em instantes, e as pastas de rede continuam funcionando.");
+      } else if (travado && (caiu || a.versao !== faixa.dataset.versao)) {
+        textoFaixa(a.versao !== faixa.dataset.versao ? "O painel foi atualizado para a versão " + a.versao + "." : "O painel voltou.");
+        faixa.querySelector(".spinner").hidden = true;
+        faixa.querySelector("[data-manut-recarregar]").hidden = false;
+        faixa.hidden = false;
+        return; // fica até a pessoa entrar de novo
+      } else travado = false;
+    } catch (err) {
+      if (travado) { caiu = true; textoFaixa("O painel está reiniciando. Volta em alguns segundos."); }
+    }
+    faixa.hidden = !travado;
+    document.body.classList.toggle("travado", travado);
+  }
+  (async () => {
+    for (;;) {
+      if (!document.hidden || envio) await verAviso();
+      await espera(travado ? 2000 : 10000);
+    }
+  })();
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) verAviso(); });
+  document.addEventListener("click", (e) => { if (e.target.closest("[data-manut-recarregar]")) location.reload(); });
+  document.addEventListener("submit", (e) => {
+    if (!travado || e.target.method === "get" && !e.target.hasAttribute("hx-post") || e.target.getAttribute("hx-post") === "/logout") return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    avisar("Painel em atualização", "As alterações estão pausadas por alguns instantes. O que você digitou continua aqui.");
+  }, true);
+
+  // ---------- Ajuda: contador, anexos e conversa ----------
+  async function contarChamados() {
+    const b = document.querySelector("[data-ajuda-flutua]");
+    if (!b || document.hidden) return;
+    try {
+      const res = await fetch("/ajuda/contador", { credentials: "same-origin" });
+      if (res.redirected || !res.ok) return;
+      const { n } = await res.json(), c = b.querySelector(".contagem");
+      c.hidden = !n;
+      c.textContent = n;
+      b.setAttribute("aria-label", n ? "Ajuda e suporte: " + n + " aguardando você" : "Ajuda e suporte");
+    } catch (err) { /* sem suporte, o botão só fica sem número */ }
+  }
+  contarChamados();
+  document.addEventListener("change", (e) => {
+    const cx = e.target.type === "file" && e.target.closest("[data-anexos]");
+    if (!cx) return;
+    const fs = [...e.target.files], grande = fs.find((f) => f.size > 10 * 1024 * 1024);
+    if (fs.length > 5 || grande) {
+      e.target.value = "";
+      avisar("Anexo não aceito", grande ? "“" + grande.name + "” passa de 10 MB." : "Escolha até 5 arquivos por mensagem.");
+    }
+    cx.querySelector("[data-anexos-lista]").textContent = e.target.files.length ? [...e.target.files].map((f) => f.name + " (" + tamanho(f.size) + ")").join(", ") : "Até 5 arquivos de 10 MB";
+  });
+  const conversa = document.querySelector("[data-conversa]");
+  if (conversa) {
+    conversa.scrollTop = conversa.scrollHeight;
+    setInterval(async () => { // só com a tela aberta e em uso
+      if (document.hidden || !document.hasFocus()) return;
+      try {
+        const res = await fetch("/ajuda/mensagens?id=" + encodeURIComponent(conversa.dataset.conversa), { credentials: "same-origin" });
+        if (res.redirected || res.status !== 200) return;
+        const cx = document.createElement("div");
+        cx.innerHTML = await res.text();
+        if (cx.childElementCount <= conversa.childElementCount) return;
+        const noFim = conversa.scrollHeight - conversa.scrollTop - conversa.clientHeight < 60;
+        conversa.append(...[...cx.children].slice(conversa.childElementCount));
+        localTimes(conversa);
+        if (noFim) conversa.scrollTop = conversa.scrollHeight;
+      } catch (err) { /* tenta de novo na próxima */ }
+    }, 30000);
+  }
+
   const pronto = () => { localTimes(document); contar(document); };
   document.addEventListener("DOMContentLoaded", pronto);
   if (document.readyState !== "loading") pronto();
@@ -592,9 +886,9 @@
 
   // Erros de rede/servidor viram aviso em vez de clique "sem efeito".
   document.body.addEventListener('htmx:responseError', (e) => {
-    alert('Erro ' + e.detail.xhr.status + ': ' + (e.detail.xhr.responseText || 'falha na requisição'));
+    avisar('O painel não concluiu o pedido', (e.detail.xhr.responseText || 'Tente de novo em instantes.').slice(0, 600));
   });
   document.body.addEventListener('htmx:sendError', () => {
-    alert('Sem conexão com o painel.');
+    avisar('Sem conexão com o painel', 'Confira a rede ou se o painel está reiniciando e tente de novo.');
   });
 })();

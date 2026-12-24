@@ -15,10 +15,12 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/Kallebe-Assis/Files-SMB/internal/aviso"
 )
 
 // ErrInvalidPath: caminho relativo malformado (absoluto, com "..", barra invertida ou controle).
-var ErrInvalidPath = errors.New("caminho inválido")
+var ErrInvalidPath = aviso.Novo("caminho inválido")
 
 // MaxEntries é o máximo de itens mostrados numa pasta.
 const MaxEntries = 2000
@@ -176,7 +178,7 @@ func Open(root, rel string) (*os.File, fs.FileInfo, error) {
 	}
 	if !st.Mode().IsRegular() {
 		f.Close()
-		return nil, nil, errors.New("não é um arquivo")
+		return nil, nil, aviso.Novo("não é um arquivo")
 	}
 	return f, st, nil
 }

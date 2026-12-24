@@ -41,7 +41,7 @@
   </div>
   <footer class="modal-foot">
     <button type="button" class="btn ghost" data-modal-close>Cancelar</button>
-    {{if not .Fatal}}<button type="submit" class="btn primary"{{if or .Same (not .To)}} disabled{{end}}><span class="spinner htmx-indicator" aria-hidden="true"></span>Mover para cá</button>{{end}}
+    {{if not .Fatal}}<button type="submit" class="btn primary"{{if or .Same (not .To)}} disabled{{end}}>Mover para cá</button>{{end}}
   </footer>
 </form>
 </div>
@@ -66,7 +66,7 @@
   </div>
   <footer class="modal-foot">
     <button type="button" class="btn ghost" data-modal-close autofocus>Cancelar</button>
-    {{if not .Fatal}}<button type="submit" class="btn danger"><span class="spinner htmx-indicator" aria-hidden="true"></span>Excluir</button>{{end}}
+    {{if not .Fatal}}<button type="submit" class="btn primary perigo segurar" data-segurar="1200">Segure para excluir</button>{{end}}
   </footer>
 </form>
 </div>
@@ -76,17 +76,20 @@
 {{define "upload_dialog"}}
 <dialog class="modal filters-dialog" data-upload data-share="{{.Share}}" data-path="{{.Rel}}" aria-labelledby="upload-title">
   <div class="modal-head"><h2 id="upload-title">Enviar para {{.Share}}{{with .Rel}}/{{.}}{{end}}</h2><button type="button" class="btn ghost small" data-upload-close>Fechar</button></div>
-  <div class="modal-body">
-    <div class="upload-pick">
-      <button type="button" class="btn" data-upload-pick="files">Escolher arquivos</button>
-      <button type="button" class="btn" data-upload-pick="folder">Escolher uma pasta</button>
-      <input type="file" multiple hidden data-upload-files><input type="file" webkitdirectory multiple hidden data-upload-folder>
-    </div>
-    <p class="hint" data-upload-tip>Você também pode arrastar arquivos e pastas para esta tela.</p>
-    <div class="alert error" role="alert" data-upload-alert hidden></div>
-    <div data-upload-review hidden>
-      <p class="upload-sum" data-upload-sum></p>
-      <ul class="upload-list" data-upload-list></ul>
+  <div class="modal-body cols upload-body">
+    <div>
+      <div class="upload-pick">
+        <button type="button" class="btn" data-upload-pick="files">Escolher arquivos</button>
+        <button type="button" class="btn" data-upload-pick="folder">Escolher uma pasta</button>
+        <input type="file" multiple hidden data-upload-files><input type="file" webkitdirectory multiple hidden data-upload-folder>
+      </div>
+      <p class="hint" data-upload-tip>Você também pode arrastar arquivos e pastas para esta tela.</p>
+      <div class="alert error" role="alert" data-upload-alert hidden></div>
+      <div data-upload-progress hidden>
+        <p class="wrap" data-upload-status role="status"></p>
+        <progress max="1" value="0" data-upload-bar></progress>
+        <ul class="upload-errors" data-upload-errors></ul>
+      </div>
       <label class="field upload-conflict" data-upload-dups hidden><span data-upload-dups-text></span>
         <select data-upload-conflict>
           <option value="renomear">Manter os dois (o novo ganha um número)</option>
@@ -94,12 +97,14 @@
           {{if .Can.Delete}}<option value="substituir">Substituir os que estão no servidor</option>{{end}}
         </select>
       </label>
-      <p class="strong">Tem certeza que deseja fazer o upload desses arquivos?</p>
     </div>
-    <div data-upload-progress hidden>
-      <p class="wrap" data-upload-status role="status"></p>
-      <progress max="1" value="0" data-upload-bar></progress>
-      <ul class="upload-errors" data-upload-errors></ul>
+    <div class="upload-lado">
+      <p class="muted upload-vazio">Nenhum arquivo na lista. Nada é enviado antes de você confirmar.</p>
+      <div data-upload-review hidden>
+        <p class="upload-sum" data-upload-sum></p>
+        <ul class="upload-list" data-upload-list></ul>
+        <p class="strong">Tem certeza que deseja fazer o upload desses arquivos?</p>
+      </div>
     </div>
   </div>
   <div class="modal-foot" data-upload-foot hidden>
@@ -118,20 +123,21 @@
     <h2 id="modal-title">Permissões de “{{.Name}}”</h2>
     <button type="button" class="btn ghost small" data-modal-close>Fechar</button>
   </header>
-  <div class="modal-body">
-    {{with .Err}}<div class="alert error">{{.}}</div>{{end}}
+  <div class="modal-body cols">
+    {{with .Err}}<div class="alert error inteira">{{.}}</div>{{end}}
     <input type="hidden" name="name" value="{{.Name}}">
     <fieldset class="field">
       <legend>Na aba Arquivos do painel, pode</legend>
-      <label class="check"><input type="checkbox" name="upload"{{if .Perm.Upload}} checked{{end}}> Enviar arquivos e pastas</label>
-      <label class="check"><input type="checkbox" name="delete"{{if .Perm.Delete}} checked{{end}}> Excluir e substituir arquivos e pastas</label>
-      <span class="hint">Vale só nas pastas em que o usuário já tem leitura e escrita. Baixar, e mover dentro do mesmo compartilhamento, não dependem destas opções.</span>
+      <div class="opcoes em-pe">
+      <label class="opcao"><input type="checkbox" name="upload"{{if .Perm.Upload}} checked{{end}}><span><strong>Enviar</strong><span class="sub">Arquivos e pastas inteiras.</span></span></label>
+      <label class="opcao"><input type="checkbox" name="delete"{{if .Perm.Delete}} checked{{end}}><span><strong>Excluir e substituir</strong><span class="sub">Não há lixeira: o que for excluído não volta.</span></span></label>
+      </div>
     </fieldset>
-    <p class="hint">Isto não muda a pasta de rede: pelo Windows, quem tem leitura e escrita continua podendo criar e apagar.</p>
+    <div class="nota"><strong>Onde vale</strong><p>Só nas pastas em que o usuário já tem leitura e escrita. Baixar, e mover dentro do mesmo compartilhamento, não dependem destas opções.</p><p>Isto não muda a pasta de rede: pelo Windows, quem tem leitura e escrita continua podendo criar e apagar.</p></div>
   </div>
   <footer class="modal-foot">
     <button type="button" class="btn ghost" data-modal-close>Cancelar</button>
-    <button type="submit" class="btn primary"><span class="spinner htmx-indicator" aria-hidden="true"></span>Salvar</button>
+    <button type="submit" class="btn primary">Salvar</button>
   </footer>
 </form>
 </div>

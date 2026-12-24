@@ -1,15 +1,16 @@
 {{define "share_form"}}
 <div class="modal-backdrop">
-<div class="modal wide" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+<div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
 <form hx-post="/shares/save" hx-target="#modal" hx-disabled-elt="find button[type=submit]">
   <header class="modal-head">
     <h2 id="modal-title">{{if .IsNew}}Nova pasta{{else}}Editar “{{.Original}}”{{end}}</h2>
     <button type="button" class="btn ghost small" data-modal-close>Fechar</button>
   </header>
-  <div class="modal-body">
+  <div class="modal-body cols">
     <input type="hidden" name="original" value="{{.Original}}">
-    {{with .ApplyOutput}}<div class="alert error"><strong>Nada foi alterado no smb.conf.</strong><pre>{{.}}</pre></div>{{end}}
+    {{with .ApplyOutput}}<div class="alert error inteira"><strong>Nada foi alterado.</strong> {{.}}</div>{{end}}
 
+    <div>
     <div class="grid2">
       <label class="field">Nome na rede
         <input name="name" value="{{.Share.Name}}" required maxlength="80" placeholder="Backups" autofocus>
@@ -40,6 +41,8 @@
       </fieldset>
     </div>
 
+    </div>
+    <div>
     <fieldset class="field">
       <legend>Quem pode acessar</legend>
       <label class="check"><input type="checkbox" name="guest" data-guest-toggle {{if .Share.GuestOK}}checked{{end}}> Acesso público (convidado, sem senha)</label>
@@ -47,7 +50,7 @@
         {{range .Extras}}<label class="check"><input type="checkbox" name="users" value="{{.}}" {{if index $.Selected .}}checked{{end}}> {{.}} <span class="sub">grupo ou conta fora da lista</span></label>{{end}}
         {{if .Users}}
           {{range .Users}}<label class="check"><input type="checkbox" name="users" value="{{.}}" {{if index $.Selected .}}checked{{end}}> {{.}}</label>{{end}}
-        {{else if .UsersErr}}<span class="err">Não foi possível listar os usuários: {{.UsersErr}}</span>
+        {{else if .UsersErr}}<span class="err">{{.UsersErr}}</span>
         {{else}}<span class="muted">Nenhum usuário do Samba cadastrado ainda.</span>{{end}}
       </div>
       {{with index .Errors "users"}}<span class="err">{{.}}</span>{{else}}<span class="hint">Nenhum marcado = todos os usuários do Samba. O acesso público exige que o cliente Windows permita logon de convidado.</span>{{end}}
@@ -74,10 +77,11 @@
         </label>
       </div>
     </details>
+    </div>
   </div>
   <footer class="modal-foot">
     <button type="button" class="btn ghost" data-modal-close>Cancelar</button>
-    <button type="submit" class="btn primary"><span class="spinner htmx-indicator" aria-hidden="true"></span>Validar e salvar</button>
+    <button type="submit" class="btn primary">Validar e salvar</button>
   </footer>
 </form>
 </div>

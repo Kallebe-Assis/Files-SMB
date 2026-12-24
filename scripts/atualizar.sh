@@ -4,6 +4,7 @@
 # Uso (como root):
 #   bash atualizar.sh                                   # de dentro do pacote novo já extraído (Central NQ)
 #   bash /opt/quasarfiles/atualizar.sh pacote.tar.gz    # a partir de um arquivo ou URL https://…
+#   bash scripts/atualizar.sh                           # de um clone do repositório: baixa o pacote pronto da Release
 #   bash /opt/quasarfiles/atualizar.sh --reverter       # volta para a versão salva antes da última atualização
 #
 # Antes de trocar: confere o pacote e a saúde atual e salva a versão instalada. Depois: verifica tudo; se o
@@ -39,25 +40,17 @@ if [[ "$ARG" == --reverter ]]; then
 fi
 
 # ---------------- modo "recebi um pacote": extrai e passa para o atualizar.sh da versão nova ----------------
+if [[ -z "$ARG" ]] && do_repositorio "$HERE"; then ARG=repositorio; fi
 if [[ -n "$ARG" ]]; then
   init_log atualizar-pacote "$@"
-  TMP="$(mktemp -d /tmp/quasarfiles-pacote.XXXXXX)"
-  trap 'rm -rf "$TMP"' EXIT
   titulo "Obtendo o pacote"
-  if [[ "$ARG" =~ ^https:// ]]; then
-    run_critico "download de $ARG" curl -fL --retry 3 -m 600 -o "$TMP/pacote.tar.gz" "$ARG"
-  else
-    [[ -f "$ARG" ]] || { erro "arquivo não encontrado: $ARG"; exit 2; }
-    run_critico "pacote copiado" cp "$ARG" "$TMP/pacote.tar.gz"
-  fi
-  gzip -t "$TMP/pacote.tar.gz" 2>/dev/null && ok "pacote íntegro (gzip -t)" || { erro "pacote corrompido"; exit 2; }
-  run_critico "pacote extraído" tar -xzf "$TMP/pacote.tar.gz" -C "$TMP"
-  NEW="$(find "$TMP" -mindepth 2 -maxdepth 2 -name atualizar.sh | head -1)"
-  [[ -n "$NEW" ]] && ok "atualizador da versão nova encontrado" || { erro "pacote inválido (sem atualizar.sh)"; exit 2; }
+  if [[ "$ARG" == repositorio ]]; then achar_pacote "$HERE/.." || exit 1; ARG="$PACOTE_URL"; fi
+  baixar_pacote "$ARG" atualizar.sh
+  ok "atualizador da versão nova encontrado"
   trap - EXIT
-  QF_PKG_TMP="$TMP" exec bash "$NEW"
+  QF_PKG_TMP="$PKG_TMP" exec bash "$PKG_SCRIPT"
 fi
-[[ -n "${QF_PKG_TMP:-}" && "$QF_PKG_TMP" == /tmp/quasarfiles-pacote.* ]] && trap 'rm -rf "$QF_PKG_TMP"' EXIT
+trap apagar_pacote_tmp EXIT
 
 # ---------------- atualização a partir do pacote extraído ----------------
 PKG="$HERE"
@@ -88,6 +81,8 @@ if [[ -n "${NQ_PORT:-}" && "${NQ_PORT}" =~ ^[1-9][0-9]*$ && "$NQ_PORT" != "$PORT
 fi
 
 # ---------------- cópia de segurança ----------------
+trap 'encerrar_manutencao; apagar_pacote_tmp' EXIT
+iniciar_manutencao "$NOVA" # daqui em diante o painel avisa todos os usuários e não aceita alterações
 titulo "Cópia de segurança"
 install -d -m 0700 -o root -g root "$ROOTST" "$BACKUPS" || abortar "não consegui criar $BACKUPS"
 ARQ="$BACKUPS/arquivos-${ATUAL:-anterior}-$(date +%Y%m%d-%H%M%S)"
@@ -113,6 +108,12 @@ garantir_pacotes_novos
 garantir_grupo_painel
 garantir_smb3
 checar_disco_dados
+gravar_central
+chown root:quasarfiles "$ENVF" && chmod 0640 "$ENVF"
+
+titulo "Esperando os envios em andamento"
+esperar_envios "$PORTA"
+touch "$MANUT"
 
 # ---------------- troca ----------------
 titulo "Trocando os arquivos"
@@ -124,7 +125,7 @@ install -m 0755 -o root -g root "$PKG/bin/quasarfiles" "$APP/bin/quasarfiles" &&
   && ok "binário novo instalado e conferido (sha256)" || { erro "falha ao instalar o binário"; reverter; }
 install -m 0755 -o root -g root "$PKG/deploy/helper/qf-helper" "$APP/bin/qf-helper" && confere_sha "$PKG/deploy/helper/qf-helper" "$APP/bin/qf-helper" \
   && ok "helper novo instalado e conferido" || { erro "falha ao instalar o helper"; reverter; }
-for s in instalar.sh atualizar.sh desinstalar.sh verificar.sh lib.sh; do
+for s in instalar.sh atualizar.sh desinstalar.sh verificar.sh backup.sh lib.sh; do
   install -m 0750 -o root -g root "$PKG/$s" "$APP/$s" || { erro "falha ao copiar $s"; reverter; }
 done
 install -m 0644 "$PKG/VERSION" "$APP/VERSION"

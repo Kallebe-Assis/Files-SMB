@@ -3,7 +3,6 @@ package web
 import (
 	"log"
 	"net/http"
-	"time"
 
 	"github.com/Kallebe-Assis/Files-SMB/internal/auth"
 )
@@ -23,12 +22,6 @@ func (s *Server) accountPage(w http.ResponseWriter, r *http.Request, sess *auth.
 func (s *Server) accountPassword(w http.ResponseWriter, r *http.Request, sess *auth.Session) {
 	d := accountData{Local: sess.Local, Errors: map[string]string{}}
 	show := func() { s.render(w, r, "account", s.page(sess, "Minha conta", "account", d)) }
-	ip := clientIP(r)
-	if blocked, _ := s.limiter.Blocked(ip); blocked {
-		d.Errors["current"] = "Muitas tentativas. Aguarde um minuto."
-		show()
-		return
-	}
 	cur, pw, pw2 := r.PostFormValue("current"), r.PostFormValue("password"), r.PostFormValue("password2")
 	if msg := validPassword(pw); msg != "" {
 		d.Errors["password"] = msg
@@ -44,22 +37,11 @@ func (s *Server) accountPassword(w http.ResponseWriter, r *http.Request, sess *a
 
 	ctx, cancel := ctxFor(r)
 	defer cancel()
-	var okCur bool
-	if sess.Local {
-		if admin, err := auth.LoadAdmin(s.cfg.AdminFile); err == nil && admin.User == sess.User {
-			okCur = auth.VerifyPassword(cur, admin.Hash)
-		}
-	} else {
-		okCur = cur != "" && len(cur) <= 128 && s.sys.CheckPassword(ctx, sess.User, cur) == nil
-	}
-	if !okCur {
-		s.limiter.Fail(ip)
-		time.Sleep(300 * time.Millisecond)
-		d.Errors["current"] = "Senha atual incorreta."
+	if msg := s.confirmPassword(ctx, r, sess, cur); msg != "" {
+		d.Errors["current"] = msg
 		show()
 		return
 	}
-	s.limiter.Reset(ip)
 
 	var err error
 	if sess.Local {
@@ -68,12 +50,12 @@ func (s *Server) accountPassword(w http.ResponseWriter, r *http.Request, sess *a
 		err = s.sys.SetPassword(ctx, sess.User, pw)
 	}
 	if err != nil {
-		d.Errors["password"] = "Não foi possível trocar a senha: " + err.Error()
+		d.Errors["password"] = falha("Não foi possível trocar a senha", err)
 		show()
 		return
 	}
 	s.sessions.DeleteOthers(sess) // outros aparelhos entram de novo com a senha nova
-	log.Printf("conta: %s trocou a própria senha (de %s)", sess.User, ip)
+	log.Printf("conta: %s trocou a própria senha (de %s)", sess.User, clientIP(r))
 	msg := "Senha do painel alterada."
 	if !sess.Local {
 		msg = "Senha alterada. Use a senha nova também para abrir as pastas de rede no Windows."

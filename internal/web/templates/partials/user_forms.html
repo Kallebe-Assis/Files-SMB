@@ -6,18 +6,20 @@
     <h2 id="modal-title">Novo usuário</h2>
     <button type="button" class="btn ghost small" data-modal-close>Fechar</button>
   </header>
-  <div class="modal-body">
-    {{with .Output}}<div class="alert error"><pre>{{.}}</pre></div>{{end}}
+  <div class="modal-body cols">
+    {{with .Output}}<div class="alert error inteira">{{.}}</div>{{end}}
+    <div>
     <label class="field">Nome de usuário
       <input name="name" value="{{.Name}}" required maxlength="32" autocomplete="off" autofocus placeholder="joao">
       {{with index .Errors "name"}}<span class="err">{{.}}</span>{{else}}<span class="hint">Cria a conta no Linux sem shell (nologin) e no Samba.</span>{{end}}
     </label>
     {{template "password_field" .}}
+    </div>
     {{template "share_checks" .}}
   </div>
   <footer class="modal-foot">
     <button type="button" class="btn ghost" data-modal-close>Cancelar</button>
-    <button type="submit" class="btn primary"><span class="spinner htmx-indicator" aria-hidden="true"></span>Criar usuário</button>
+    <button type="submit" class="btn primary">Criar usuário</button>
   </footer>
 </form>
 </div>
@@ -26,20 +28,21 @@
 
 {{define "user_password"}}
 <div class="modal-backdrop">
-<div class="modal narrow" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+<div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
 <form hx-post="/users/password" hx-target="#modal" hx-disabled-elt="find button[type=submit]" autocomplete="off">
   <header class="modal-head">
     <h2 id="modal-title">Alterar senha de “{{.Name}}”</h2>
     <button type="button" class="btn ghost small" data-modal-close>Fechar</button>
   </header>
-  <div class="modal-body">
-    {{with .Output}}<div class="alert error"><pre>{{.}}</pre></div>{{end}}
+  <div class="modal-body cols">
+    {{with .Output}}<div class="alert error inteira">{{.}}</div>{{end}}
     <input type="hidden" name="name" value="{{.Name}}">
-    {{template "password_field" .}}
+    <div>{{template "password_field" .}}</div>
+    <div class="nota"><strong>O que muda</strong><p>A senha nova vale para as pastas de rede e para este painel. Quem estiver com o painel aberto nessa conta precisa entrar de novo, e o Windows pode pedir a senha outra vez.</p></div>
   </div>
   <footer class="modal-foot">
     <button type="button" class="btn ghost" data-modal-close>Cancelar</button>
-    <button type="submit" class="btn primary"><span class="spinner htmx-indicator" aria-hidden="true"></span>Salvar senha</button>
+    <button type="submit" class="btn primary">Salvar senha</button>
   </footer>
 </form>
 </div>
@@ -57,7 +60,7 @@
 {{end}}
 
 {{define "share_checks"}}
-<fieldset class="field">
+<fieldset class="field pastas">
   <legend>Pastas que o usuário acessa</legend>
   {{range .Rows}}
     {{if eq .Mode "restrito"}}
@@ -80,14 +83,14 @@
     <h2 id="modal-title">Pastas de “{{.Name}}”</h2>
     <button type="button" class="btn ghost small" data-modal-close>Fechar</button>
   </header>
-  <div class="modal-body">
-    {{with .Output}}<div class="alert error"><pre>{{.}}</pre></div>{{end}}
+  <div class="modal-body cols">
+    {{with .Output}}<div class="alert error inteira">{{.}}</div>{{end}}
     <input type="hidden" name="name" value="{{.Name}}">
-    {{template "share_checks" .}}
+    <div class="inteira">{{template "share_checks" .}}</div>
   </div>
   <footer class="modal-foot">
     <button type="button" class="btn ghost" data-modal-close>Cancelar</button>
-    <button type="submit" class="btn primary"><span class="spinner htmx-indicator" aria-hidden="true"></span>Salvar</button>
+    <button type="submit" class="btn primary">Salvar</button>
   </footer>
 </form>
 </div>

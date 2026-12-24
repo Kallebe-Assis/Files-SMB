@@ -17,6 +17,10 @@ ENV_FILE=/etc/quasarfiles/quasarfiles.env
 REPO_URL=https://github.com/Kallebe-Assis/Files-SMB
 UPD_UNIT=quasarfiles-atualizar
 UPD_LOG=/var/log/quasarfiles/painel-atualizacao.log
+BKP_UNIT=quasarfiles-backup
+BKP_LOG=/var/log/quasarfiles/painel-backup.log
+DEL_UNIT=quasarfiles-desinstalar
+DEL_LOG=/var/log/quasarfiles/painel-remocao.log
 
 QF_ALLOWED_ROOTS="/mnt /srv /data"
 if [ -f "$ENV_FILE" ] && [ "$(stat -c %u "$ENV_FILE")" = 0 ]; then
@@ -24,7 +28,8 @@ if [ -f "$ENV_FILE" ] && [ "$(stat -c %u "$ENV_FILE")" = 0 ]; then
 	. "$ENV_FILE"
 fi
 
-die() { echo "$*" >&2; exit 1; }
+# "::msg::" marca as mensagens escritas para o usuário; o resto da saída é detalhe técnico e vai só para o registro.
+die() { echo "::msg:: $*" >&2; exit 1; }
 
 valid_user() {
 	[[ "${1:-}" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || die "Nome de usuário inválido."
@@ -32,6 +37,40 @@ valid_user() {
 
 check_release() {
 	[[ "$1" =~ ^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,6}$ && "$2" =~ ^[0-9a-f]{7}$ ]] || die "Versão inválida."
+}
+
+# unidade_livre: atualização, backup e remoção não rodam ao mesmo tempo
+unidade_livre() {
+	local u
+	for u in "$UPD_UNIT" "$BKP_UNIT" "$DEL_UNIT"; do
+		! systemctl is-active --quiet "$u" || die "Já existe uma atualização, um backup ou uma remoção em andamento."
+	done
+}
+
+# iniciar UNIDADE REGISTRO DESCRIÇÃO comando...: roda fora do serviço do painel, com a saída no registro
+iniciar() {
+	local unit="$1" log="$2" desc="$3"
+	shift 3
+	systemctl reset-failed "$unit" 2>/dev/null || true
+	install -d -m 750 "$(dirname "$log")"
+	systemd-run --quiet --collect --unit="$unit" --description="Files-SMB - $desc" -p "StandardOutput=truncate:$log" "$@"
+}
+
+situacao() {
+	if systemctl is-active --quiet "$1"; then echo "estado=rodando"; else echo "estado=parado"; fi
+	if [ -f "$2" ]; then tail -c 60000 "$2"; fi
+}
+
+# rodar comando...: roda um script marcando início, fim e código de saída
+rodar() {
+	local rc=0
+	umask 022
+	unset LC_ALL
+	echo "::inicio:: $(date -Iseconds)"
+	"$@" || rc=$?
+	echo "::termino:: $(date -Iseconds)"
+	echo "::fim:: $rc"
+	exit "$rc"
 }
 
 read_password() {
@@ -189,12 +228,9 @@ update-start)
 		[ "$cur" != "$1" ] || die "A versão $1 já está instalada."
 		[ "$(printf '%s\n%s\n' "$cur" "$1" | sort -V | tail -n 1)" = "$1" ] || die "A versão $1 é mais antiga que a instalada ($cur)."
 	fi
-	! systemctl is-active --quiet "$UPD_UNIT" || die "Já existe uma atualização em andamento."
-	systemctl reset-failed "$UPD_UNIT" 2>/dev/null || true
-	install -d -m 750 "$(dirname "$UPD_LOG")"
+	unidade_livre
 	# Unidade própria: a atualização para o serviço do painel e não pode morrer junto com ele.
-	systemd-run --quiet --collect --unit="$UPD_UNIT" --description="Files-SMB - atualização pedida pelo painel" \
-		-p "StandardOutput=truncate:$UPD_LOG" /opt/quasarfiles/bin/qf-helper update-run "$1" "$2"
+	iniciar "$UPD_UNIT" "$UPD_LOG" "atualização pedida pelo painel" /opt/quasarfiles/bin/qf-helper update-run "$1" "$2"
 	echo "Atualização iniciada."
 	;;
 
@@ -202,21 +238,64 @@ update-run)
 	# Só roda dentro da unidade criada pelo update-start.
 	[ -z "${SUDO_USER:-}" ] || die "Use update-start."
 	check_release "${1:-}" "${2:-}"
-	umask 022
-	unset LC_ALL
 	echo "::alvo:: $1"
-	rc=0
-	bash /opt/quasarfiles/atualizar.sh "$REPO_URL/releases/download/build-$2/quasarfiles-$1-linux-amd64.tar.gz" || rc=$?
-	echo "::fim:: $rc"
-	exit "$rc"
+	rodar bash /opt/quasarfiles/atualizar.sh "$REPO_URL/releases/download/build-$2/quasarfiles-$1-linux-amd64.tar.gz"
 	;;
 
 update-status)
-	if systemctl is-active --quiet "$UPD_UNIT"; then echo "estado=rodando"; else echo "estado=parado"; fi
-	if [ -f "$UPD_LOG" ]; then tail -c 60000 "$UPD_LOG"; fi
+	situacao "$UPD_UNIT" "$UPD_LOG"
+	;;
+
+backup-start)
+	# backup-start config|arquivos [pasta]: o backup.sh confere a pasta (fora dos compartilhamentos, dentro das raízes)
+	case "${1:-}" in config) extra=() ;; arquivos) extra=(--com-arquivos) ;; *) die "Tipo de backup inválido." ;; esac
+	dest="${2:-/var/backups/files-smb}"
+	[[ "$dest" == /* && "$dest" != *$'\n'* && "/$dest/" != */../* && "${#dest}" -le 400 ]] || die "Pasta de destino inválida."
+	unidade_livre
+	iniciar "$BKP_UNIT" "$BKP_LOG" "backup pedido pelo painel" /opt/quasarfiles/bin/qf-helper backup-run "${extra[@]}" --destino "$dest"
+	echo "Backup iniciado."
+	;;
+
+backup-run)
+	[ -z "${SUDO_USER:-}" ] || die "Use backup-start."
+	rodar bash /opt/quasarfiles/backup.sh "$@"
+	;;
+
+backup-status)
+	situacao "$BKP_UNIT" "$BKP_LOG"
+	;;
+
+uninstall-start)
+	# uninstall-start simples|completa|arquivos CONFIRMAÇÃO: o painel já conferiu administrador, senha e digitação;
+	# a frase é repetida aqui para que nenhuma chamada incompleta apague algo.
+	case "${1:-}:${2:-}" in
+	simples:DESINSTALAR) modo=--simples ;;
+	completa:DESINSTALAR) modo=--completa ;;
+	"arquivos:APAGAR ARQUIVOS") modo=--apagar-arquivos ;;
+	*) die "Confirmação inválida: nada foi removido." ;;
+	esac
+	unidade_livre
+	# Os scripts rodam de uma cópia: a remoção apaga a pasta do programa.
+	copia=$(mktemp -d /run/quasarfiles-remocao.XXXXXX)
+	cp /opt/quasarfiles/desinstalar.sh /opt/quasarfiles/lib.sh /opt/quasarfiles/bin/qf-helper "$copia/"
+	iniciar "$DEL_UNIT" "$DEL_LOG" "remoção pedida pelo painel" bash "$copia/qf-helper" uninstall-run "$copia" "$modo"
+	echo "Remoção iniciada."
+	;;
+
+uninstall-run)
+	[ -z "${SUDO_USER:-}" ] || die "Use uninstall-start."
+	[[ "${1:-}" == /run/quasarfiles-remocao.* && -f "$1/desinstalar.sh" ]] || die "Pasta inválida."
+	copia=$1
+	trap 'rm -rf -- "$copia"' EXIT
+	export QF_CONFIRMADO_NO_PAINEL=1
+	rodar bash "$copia/desinstalar.sh" "${2:-}"
+	;;
+
+uninstall-status)
+	situacao "$DEL_UNIT" "$DEL_LOG"
 	;;
 
 *)
-	die "Uso: helper {validate|apply|service|listusers|adduser|passwd|auth|enable|disable|deluser|mkdir|update-start|update-status}"
+	die "Uso: helper {validate|apply|service|listusers|adduser|passwd|auth|enable|disable|deluser|mkdir|update-start|update-status|backup-start|backup-status|uninstall-start|uninstall-status}"
 	;;
 esac

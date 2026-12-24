@@ -22,6 +22,8 @@ import (
 
 // ---------- Saúde (usada pelos scripts de instalação/atualização) ----------
 
+// health diz que o painel está no ar (os scripts usam para saber se a versão nova subiu, mesmo com o Samba parado).
+// A conferência completa é a healthCheck, em /api/health.
 func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := ctxFor(r)
 	defer cancel()
@@ -31,6 +33,7 @@ func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 		"version":          buildinfo.Version,
 		"commit":           buildinfo.Commit,
 		"smbd":             s.sys.ServiceStatus(ctx).Smbd,
+		"busy":             s.ativ.ocupado(), // o atualizar.sh espera chegar a 0 antes de reiniciar
 		"admin_configured": auth.AdminExists(s.cfg.AdminFile),
 	})
 }
@@ -74,7 +77,7 @@ func (s *Server) setupSubmit(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, "/login", http.StatusSeeOther)
 			return
 		}
-		fail("Não foi possível gravar o administrador: " + err.Error())
+		fail(falha("Não foi possível criar o administrador", err))
 		return
 	}
 	sess := s.sessions.Create(user, true)
@@ -179,7 +182,7 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request, sess *auth.Se
 	defer cancel()
 	d := dashData{Service: s.sys.ServiceStatus(ctx), Protocol: "—"}
 	if doc, err := s.loadConf(ctx); err != nil {
-		d.ConfErr = err.Error()
+		d.ConfErr = falha("Não foi possível ler a configuração do Samba", err)
 	} else {
 		d.Protocol = samba.MinProtocol(doc)
 	}
@@ -188,7 +191,7 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request, sess *auth.Se
 	}
 	if s.isAdmin(sess) {
 		if users, err := s.sys.ListUsers(ctx); err != nil {
-			d.UsersErr = err.Error()
+			d.UsersErr = falha("Não foi possível listar os usuários", err)
 		} else {
 			d.UsersCount = len(users)
 			for _, u := range users {
@@ -212,7 +215,7 @@ func (s *Server) serviceAction(w http.ResponseWriter, r *http.Request, sess *aut
 		return
 	}
 	if err := s.sys.ServiceAction(ctx, action); err != nil {
-		s.setFlash(w, "error", "Falha ao executar: "+err.Error())
+		s.setFlash(w, "error", falha("O serviço não pôde ser "+labels[action], err))
 	} else {
 		s.setFlash(w, "ok", "Serviço "+labels[action]+".")
 	}
@@ -240,7 +243,7 @@ func (s *Server) sharesPage(w http.ResponseWriter, r *http.Request, sess *auth.S
 	d := sharesData{Roots: strings.Join(s.cfg.AllowedRoots, " ")}
 	doc, err := s.loadConf(ctx)
 	if err != nil {
-		d.Err = err.Error()
+		d.Err = falha("Não foi possível ler a configuração do Samba", err)
 	} else {
 		host := hostOnly(r.Host)
 		for _, sh := range samba.List(doc) {
@@ -273,7 +276,7 @@ func (s *Server) newShareForm(r *http.Request, sh samba.Share, original string) 
 		Errors: samba.FieldErrors{}, Roots: strings.Join(s.cfg.AllowedRoots, " ")}
 	users, err := s.sys.ListUsers(ctx)
 	if err != nil {
-		f.UsersErr = err.Error()
+		f.UsersErr = falha("Não foi possível listar os usuários", err)
 	}
 	for _, u := range users {
 		f.Users = append(f.Users, u.Name)
@@ -305,7 +308,7 @@ func (s *Server) shareEdit(w http.ResponseWriter, r *http.Request, _ *auth.Sessi
 	defer cancel()
 	doc, err := s.loadConf(ctx)
 	if err != nil {
-		s.setFlash(w, "error", "Não foi possível ler o smb.conf: "+err.Error())
+		s.setFlash(w, "error", falha("Não foi possível ler a configuração do Samba", err))
 		s.redirect(w, r, "/shares")
 		return
 	}
@@ -360,7 +363,7 @@ func (s *Server) shareSave(w http.ResponseWriter, r *http.Request, _ *auth.Sessi
 
 	doc, err := s.loadConf(ctx)
 	if err != nil {
-		form.ApplyOutput = "Não foi possível ler o smb.conf: " + err.Error()
+		form.ApplyOutput = falha("Não foi possível ler a configuração do Samba", err)
 		show()
 		return
 	}
@@ -400,7 +403,7 @@ func (s *Server) shareSave(w http.ResponseWriter, r *http.Request, _ *auth.Sessi
 
 	if !exists {
 		if err := s.sys.MakeDir(ctx, sh.Path); err != nil {
-			form.ApplyOutput = "Não foi possível criar a pasta: " + err.Error()
+			form.ApplyOutput = falha("Não foi possível criar a pasta", err)
 			show()
 			return
 		}
@@ -421,14 +424,11 @@ func (s *Server) shareSave(w http.ResponseWriter, r *http.Request, _ *auth.Sessi
 	}
 
 	if out, err := s.sys.ApplyConfig(ctx, []byte(doc.String())); err != nil {
-		form.ApplyOutput = strings.TrimSpace(out + "\n" + errText(err))
-		if out == errText(err) {
-			form.ApplyOutput = out
-		}
+		form.ApplyOutput = recusada(out, err)
 		show()
 		return
 	}
-	s.setFlash(w, "ok", "Compartilhamento “"+sh.Name+"” salvo, validado pelo testparm e recarregado.")
+	s.setFlash(w, "ok", "Compartilhamento “"+sh.Name+"” salvo, conferido e aplicado.")
 	s.redirect(w, r, "/shares")
 }
 
@@ -442,13 +442,13 @@ func (s *Server) shareDelete(w http.ResponseWriter, r *http.Request, _ *auth.Ses
 	doc, err := s.loadConf(ctx)
 	switch {
 	case err != nil:
-		s.setFlash(w, "error", "Não foi possível ler o smb.conf: "+err.Error())
+		s.setFlash(w, "error", falha("Não foi possível ler a configuração do Samba", err))
 	case samba.IsReserved(name) || doc.Section(name) == nil:
 		s.setFlash(w, "error", "Compartilhamento não encontrado.")
 	default:
 		doc.RemoveSection(name)
-		if _, err := s.sys.ApplyConfig(ctx, []byte(doc.String())); err != nil {
-			s.setFlash(w, "error", "A configuração não foi aplicada: "+err.Error())
+		if out, err := s.sys.ApplyConfig(ctx, []byte(doc.String())); err != nil {
+			s.setFlash(w, "error", recusada(out, err))
 		} else {
 			s.setFlash(w, "ok", "Compartilhamento “"+name+"” removido. A pasta no disco foi mantida.")
 		}
@@ -486,7 +486,7 @@ func (s *Server) usersPage(w http.ResponseWriter, r *http.Request, sess *auth.Se
 	d := usersData{}
 	users, err := s.sys.ListUsers(ctx)
 	if err != nil {
-		d.Err = err.Error()
+		d.Err = falha("Não foi possível listar os usuários", err)
 	}
 	var shares []samba.Share
 	if doc, err := s.loadConf(ctx); err == nil {
@@ -552,7 +552,7 @@ func (s *Server) userCreate(w http.ResponseWriter, r *http.Request, _ *auth.Sess
 	}
 	if len(f.Errors) == 0 {
 		if err := s.sys.AddUser(ctx, f.Name, pw); err != nil {
-			f.Output = err.Error()
+			f.Output = falha("O usuário não foi criado", err)
 		} else if out, err := s.setUserShares(ctx, f.Name, sel); err != nil {
 			s.setFlash(w, "error", "Usuário “"+f.Name+"” criado, mas as pastas não foram aplicadas: "+out)
 			s.redirect(w, r, "/settings/users")
@@ -579,7 +579,7 @@ func (s *Server) userPasswordSave(w http.ResponseWriter, r *http.Request, _ *aut
 	} else if !samba.ReUser.MatchString(f.Name) {
 		f.Output = "Usuário inválido."
 	} else if err := s.sys.SetPassword(ctx, f.Name, r.PostFormValue("password")); err != nil {
-		f.Output = err.Error()
+		f.Output = falha("A senha não foi alterada", err)
 	} else {
 		s.sessions.DeleteUser(f.Name) // quem entrou com a senha antiga precisa entrar de novo
 		s.setFlash(w, "ok", "Senha de “"+f.Name+"” alterada.")
@@ -596,7 +596,7 @@ func (s *Server) userToggle(w http.ResponseWriter, r *http.Request, _ *auth.Sess
 	if !samba.ReUser.MatchString(name) {
 		s.setFlash(w, "error", "Usuário inválido.")
 	} else if err := s.sys.SetUserEnabled(ctx, name, enable); err != nil {
-		s.setFlash(w, "error", err.Error())
+		s.setFlash(w, "error", falha("O usuário não foi alterado", err))
 	} else if enable {
 		s.setFlash(w, "ok", "Usuário “"+name+"” desbloqueado.")
 	} else {
@@ -617,7 +617,7 @@ func (s *Server) userDelete(w http.ResponseWriter, r *http.Request, _ *auth.Sess
 	}
 	doc, err := s.loadConf(ctx)
 	if err != nil {
-		s.setFlash(w, "error", "Não foi possível ler o smb.conf: "+err.Error())
+		s.setFlash(w, "error", falha("Não foi possível ler a configuração do Samba", err))
 		s.redirect(w, r, "/settings/users")
 		return
 	}
@@ -627,7 +627,7 @@ func (s *Server) userDelete(w http.ResponseWriter, r *http.Request, _ *auth.Sess
 		return
 	}
 	if err := s.sys.DeleteUser(ctx, name); err != nil {
-		s.setFlash(w, "error", err.Error())
+		s.setFlash(w, "error", falha("O usuário não foi removido", err))
 	} else {
 		s.sessions.DeleteUser(name)
 		if s.admins.Is(name) {
@@ -651,7 +651,7 @@ func (s *Server) userAdmin(w http.ResponseWriter, r *http.Request, sess *auth.Se
 		s.setFlash(w, "error", "Você não pode tirar o seu próprio acesso de administrador.")
 	default:
 		if err := s.admins.Set(name, on); err != nil {
-			s.setFlash(w, "error", "Não foi possível gravar: "+err.Error())
+			s.setFlash(w, "error", falha("Não foi possível gravar", err))
 		} else if on {
 			log.Printf("admins: %s tornou %s administrador", sess.User, name)
 			s.setFlash(w, "ok", "“"+name+"” agora é administrador do painel.")

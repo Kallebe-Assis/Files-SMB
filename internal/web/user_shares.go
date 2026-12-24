@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"strings"
 
 	"github.com/Kallebe-Assis/Files-SMB/internal/auth"
 	"github.com/Kallebe-Assis/Files-SMB/internal/samba"
@@ -65,7 +64,7 @@ func (s *Server) setUserShares(ctx context.Context, name string, selected map[st
 	defer s.applyMu.Unlock()
 	doc, err := s.loadConf(ctx)
 	if err != nil {
-		return "Não foi possível ler o smb.conf: " + err.Error(), err
+		return falha("Não foi possível ler a configuração do Samba", err), err
 	}
 	changed := false
 	for _, sh := range samba.List(doc) {
@@ -100,7 +99,7 @@ func (s *Server) setUserShares(ctx context.Context, name string, selected map[st
 		return "", nil
 	}
 	if out, err := s.sys.ApplyConfig(ctx, []byte(doc.String())); err != nil {
-		return strings.TrimSpace(out + "\n" + errText(err)), err
+		return recusada(out, err), err
 	}
 	return "", nil
 }
@@ -123,7 +122,7 @@ func (s *Server) userSharesForm(w http.ResponseWriter, r *http.Request, _ *auth.
 	}
 	rows, err := s.userShareRows(ctx, f.Name, nil)
 	if err != nil {
-		f.Output = err.Error()
+		f.Output = falha("Não foi possível listar as pastas", err)
 	}
 	f.Rows = rows
 	s.renderPartial(w, "user_shares", f)

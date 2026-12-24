@@ -8,12 +8,12 @@
 
 {{with $d.Err}}<div class="alert error">{{.}}</div>{{end}}
 
-<form class="panel search" action="/files" method="get" hx-get="/files" hx-target="main" hx-select="main" hx-swap="outerHTML" hx-push-url="true" hx-indicator="#loading">
+<form class="search{{if $d.Q}} aberta{{end}}" action="/files" method="get" hx-get="/files" hx-target="main" hx-select="main" hx-swap="outerHTML" hx-push-url="true" hx-indicator="#loading" data-busca>
   <div class="search-main">
-    <input type="search" name="q" value="{{$d.Q}}" placeholder="Nome do arquivo ou pasta" aria-label="Pesquisar pelo nome" autocomplete="off">
-    {{template "refresh_icon"}}
+    <div class="busca"><button class="btn icon-only" type="button" data-busca-abre title="Pesquisar" aria-label="Pesquisar" aria-expanded="{{if $d.Q}}true{{else}}false{{end}}"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg></button>
+      <input type="search" name="q" value="{{$d.Q}}" placeholder="Nome do arquivo ou pasta" aria-label="Pesquisar pelo nome" autocomplete="off"></div>
     <button class="btn icon-btn" type="button" data-filters-open>{{template "icon-filter"}}<span>Filtros{{if $d.Filters}} ({{$d.Filters}}){{end}}</span></button>
-    <button class="btn primary" type="submit">Pesquisar</button>
+    {{template "refresh_icon"}}
     {{if $d.Active}}<a class="btn" href="/files">Limpar</a>{{end}}
   </div>
   <dialog class="modal filters-dialog" data-filters aria-labelledby="filters-title">
@@ -79,7 +79,7 @@
     </table>
   </section>
 {{else}}
-  <div hx-get="/files/summary" hx-trigger="load" hx-swap="outerHTML">{{template "lazy" "Somando os compartilhamentos…"}}</div>
+  <div hx-get="/files/summary" hx-trigger="load" hx-swap="outerHTML">{{template "skel_table"}}</div>
 {{end}}
 </div>
 </div>

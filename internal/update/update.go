@@ -15,6 +15,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/Kallebe-Assis/Files-SMB/internal/aviso"
 )
 
 // API é a lista de Releases do repositório (público). O helper baixa sempre deste mesmo repositório.
@@ -50,17 +52,17 @@ func GitHub(client *http.Client, url string) Source {
 		req.Header.Set("User-Agent", "Files-SMB")
 		res, err := client.Do(req)
 		if err != nil {
-			return nil, fmt.Errorf("sem acesso ao GitHub (confira a internet e o DNS do servidor): %w", err)
+			return nil, &aviso.Erro{Texto: "sem acesso ao GitHub (confira a internet e o DNS do servidor)", Causa: err}
 		}
 		defer res.Body.Close()
 		switch res.StatusCode {
 		case http.StatusOK:
 		case http.StatusForbidden, http.StatusTooManyRequests:
-			return nil, fmt.Errorf("o GitHub limitou as consultas deste endereço; tente de novo em alguns minutos")
+			return nil, aviso.Novo("o GitHub limitou as consultas deste endereço; tente de novo em alguns minutos")
 		case http.StatusNotFound:
-			return nil, fmt.Errorf("repositório não encontrado no GitHub (ele precisa ser público)")
+			return nil, aviso.Novo("repositório não encontrado no GitHub (ele precisa ser público)")
 		default:
-			return nil, fmt.Errorf("o GitHub respondeu %s", res.Status)
+			return nil, &aviso.Erro{Texto: "o GitHub não está respondendo agora", Causa: fmt.Errorf("resposta %s", res.Status)}
 		}
 		return parse(io.LimitReader(res.Body, 4<<20))
 	}
@@ -78,7 +80,7 @@ func parse(r io.Reader) ([]Release, error) {
 		} `json:"assets"`
 	}
 	if err := json.NewDecoder(r).Decode(&in); err != nil {
-		return nil, fmt.Errorf("resposta inesperada do GitHub: %w", err)
+		return nil, &aviso.Erro{Texto: "o GitHub deu uma resposta inesperada", Causa: err}
 	}
 	var out []Release
 	for _, x := range in {

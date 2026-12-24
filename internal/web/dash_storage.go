@@ -74,7 +74,7 @@ func (s *Server) dashStorage(w http.ResponseWriter, r *http.Request, sess *auth.
 		if c == nil {
 			c = &diskCard{Mount: mount, System: mount == "/"}
 			if total, free, err := s.sys.DiskUsage(sh.Path); err != nil {
-				c.Err = err.Error()
+				c.Err = falha("Não foi possível medir este disco", err)
 			} else if total > 0 {
 				c.Total, c.Free, c.Used = total, free, total-free
 				c.Pct = int(c.Used * 100 / total)
@@ -87,7 +87,7 @@ func (s *Server) dashStorage(w http.ResponseWriter, r *http.Request, sess *auth.
 		if root == "" {
 			bar.Err = msg
 		} else if idx, err := s.shareIndex(root); err != nil {
-			bar.Err = err.Error()
+			bar.Err = falha("Não foi possível medir a pasta", err)
 		} else {
 			bar.Bytes, bar.Partial = idx.Totals.Bytes, idx.Totals.Partial
 			d.Bytes += bar.Bytes

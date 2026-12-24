@@ -38,7 +38,7 @@ CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath \
 
 echo "==> Montando o pacote"
 cp -r deploy "$OUT/deploy"
-cp scripts/instalar.sh scripts/atualizar.sh scripts/desinstalar.sh scripts/verificar.sh scripts/lib.sh README.md "$OUT/"
+cp scripts/instalar.sh scripts/atualizar.sh scripts/desinstalar.sh scripts/verificar.sh scripts/backup.sh scripts/lib.sh README.md "$OUT/"
 echo "$VERSION" > "$OUT/VERSION"
 # finais de linha Unix nos scripts e arquivos de sistema (o Windows pode ter convertido)
 find "$OUT" -type f \( -name '*.sh' -o -path '*/deploy/*' \) -exec sed -i 's/\r$//' {} +

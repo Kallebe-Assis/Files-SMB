@@ -18,8 +18,10 @@ import (
 	"time"
 
 	"github.com/Kallebe-Assis/Files-SMB/internal/auth"
+	"github.com/Kallebe-Assis/Files-SMB/internal/buildinfo"
 	"github.com/Kallebe-Assis/Files-SMB/internal/files"
 	"github.com/Kallebe-Assis/Files-SMB/internal/smbconf"
+	"github.com/Kallebe-Assis/Files-SMB/internal/support"
 	"github.com/Kallebe-Assis/Files-SMB/internal/system"
 	"github.com/Kallebe-Assis/Files-SMB/internal/update"
 )
@@ -38,6 +40,7 @@ type Config struct {
 	SettingsFile  string        // configurações feitas pela tela (domínio, porta 80)
 	ExtraAddr     string        // endereço da porta extra do acesso pelo domínio (":80")
 	Updates       update.Source // versões publicadas (aba Servidor)
+	Support       support.Desk  // chamados de suporte (nil = desligado)
 }
 
 // Server é o painel.
@@ -61,6 +64,9 @@ type Server struct {
 	htmxLocal bool
 	upd       updCache
 	zips      chan struct{} // vagas para baixar pastas em zip
+	ativ      atividade     // gravações em andamento, para a atualização esperar
+	saude     saude
+	tickets   listaCache
 }
 
 const (
@@ -82,7 +88,14 @@ var funcs = template.FuncMap{
 		}
 		return "—"
 	},
-	"num":  milhar,
+	"num": milhar,
+	"dict": func(kv ...any) map[string]any {
+		m := map[string]any{}
+		for i := 0; i+1 < len(kv); i += 2 {
+			m[kv[i].(string)] = kv[i+1]
+		}
+		return m
+	},
 	"kind": files.KindLabel,
 	"item": func(share, rel string, dir bool, can rights) itemRef {
 		return itemRef{folderRef{share, rel}, dir, can}
@@ -131,8 +144,8 @@ func New(cfg Config, sys system.System) (*Server, error) {
 	if s.settings, err = loadSettings(cfg.SettingsFile); err != nil {
 		return nil, err
 	}
-	for _, p := range []string{"login", "setup", "dashboard", "shares", "users", "files", "explorer", "account", "settings", "server"} {
-		t, err := template.New("").Funcs(funcs).ParseFS(assets, "templates/layout.html", "templates/"+p+".html", "templates/partials/net_scene.html", "templates/partials/tree.html", "templates/partials/update.html", "templates/partials/files_ui.html", "templates/partials/file_actions.html")
+	for _, p := range []string{"login", "setup", "dashboard", "shares", "users", "files", "explorer", "account", "settings", "server", "ajuda"} {
+		t, err := template.New("").Funcs(funcs).ParseFS(assets, "templates/layout.html", "templates/"+p+".html", "templates/partials/net_scene.html", "templates/partials/tree.html", "templates/partials/update.html", "templates/partials/files_ui.html", "templates/partials/file_actions.html", "templates/partials/server_jobs.html", "templates/partials/support.html")
 		if err != nil {
 			return nil, err
 		}
@@ -158,6 +171,8 @@ func (s *Server) Handler() http.Handler {
 		http.ServeFileFS(w, r, assets, "static/favicon.png")
 	})
 	mux.HandleFunc("GET /api/v1/health", s.health)
+	mux.HandleFunc("GET /api/v1/aviso", s.aviso)
+	mux.HandleFunc("GET /api/health", s.healthCheck)
 	mux.HandleFunc("GET /setup", s.setupPage)
 	mux.HandleFunc("POST /setup", s.setupSubmit)
 	mux.HandleFunc("GET /login", s.loginPage)
@@ -179,6 +194,15 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /files/move", s.auth(s.moveSave))
 	mux.Handle("GET /files/delete", s.auth(s.deleteForm))
 	mux.Handle("POST /files/delete", s.auth(s.deleteSave))
+	mux.Handle("GET /ajuda", s.auth(s.ajudaPage))
+	mux.Handle("GET /ajuda/lista", s.auth(s.ajudaLista))
+	mux.Handle("GET /ajuda/contador", s.auth(s.ajudaContador))
+	mux.Handle("GET /ajuda/novo", s.auth(s.chamadoNovo))
+	mux.Handle("POST /ajuda/novo", s.auth(s.chamadoAbrir))
+	mux.Handle("GET /ajuda/chamado", s.auth(s.chamadoPage))
+	mux.Handle("GET /ajuda/mensagens", s.auth(s.chamadoMensagens))
+	mux.Handle("POST /ajuda/responder", s.auth(s.chamadoResponder))
+	mux.Handle("POST /ajuda/avaliar", s.auth(s.chamadoAvaliar))
 	mux.Handle("GET /account", s.auth(s.accountPage))
 	mux.Handle("POST /account/password", s.auth(s.accountPassword))
 
@@ -206,6 +230,12 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /settings/server/check", s.admin(s.serverCheck))
 	mux.Handle("GET /settings/server/status", s.admin(s.serverStatus))
 	mux.Handle("POST /settings/server/update", s.admin(s.serverUpdate))
+	mux.Handle("GET /settings/server/backup", s.admin(s.backupPanel))
+	mux.Handle("GET /settings/server/backup/new", s.admin(s.backupNew))
+	mux.Handle("POST /settings/server/backup", s.admin(s.backupStart))
+	mux.Handle("GET /settings/server/remove", s.admin(s.removeNew))
+	mux.Handle("POST /settings/server/remove", s.admin(s.removeStart))
+	mux.Handle("GET /settings/server/remove/status", s.admin(s.removeStatus))
 	mux.Handle("GET /users/shares", s.admin(s.userSharesForm))
 	mux.Handle("GET /users/perms", s.admin(s.userPermsForm))
 	mux.Handle("POST /users/perms", s.admin(s.userPermsSave))
@@ -268,6 +298,9 @@ func (s *Server) auth(h handlerFunc) http.Handler {
 				http.Error(w, "Requisição recusada (CSRF). Recarregue a página.", http.StatusForbidden)
 				return
 			}
+		}
+		if s.bloqueado(w, r, sess) {
+			return
 		}
 		h(w, r, sess)
 	})
@@ -337,6 +370,7 @@ type pageData struct {
 	Title     string
 	Active    string
 	Tab       string // aba das Configurações
+	Version   string
 	User      string
 	IsAdmin   bool
 	CSRF      string
@@ -367,6 +401,7 @@ func toUsersTab(w http.ResponseWriter, r *http.Request, _ *auth.Session) {
 }
 
 func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, pd pageData) {
+	pd.Version = buildinfo.Version
 	pd.Demo, pd.HtmxLocal, pd.HtmxCDN = s.cfg.Demo, s.htmxLocal, htmxCDN
 	if pd.Flash == nil {
 		pd.Flash = s.takeFlash(w, r)
@@ -420,13 +455,6 @@ func hostOnly(h string) string {
 		return strings.Trim(host, "[]")
 	}
 	return h
-}
-
-func errText(err error) string {
-	if err == nil {
-		return ""
-	}
-	return err.Error()
 }
 
 // quando gera <time datetime="…" data-local="data|hora">; o texto é só a reserva sem JavaScript (UTC).

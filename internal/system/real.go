@@ -11,6 +11,9 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
+
+	"github.com/Kallebe-Assis/Files-SMB/internal/aviso"
 )
 
 // Real executa os comandos de verdade num Debian com Samba.
@@ -32,7 +35,14 @@ func run(ctx context.Context, stdin string, name string, args ...string) (string
 	err := cmd.Run()
 	text := strings.TrimSpace(out.String())
 	if err != nil {
-		return text, &CommandError{Output: text, Err: err}
+		cmdErr := &CommandError{Output: text, Err: err}
+		// O helper marca com "::msg::" o que foi escrito para a pessoa ler; o resto é detalhe técnico.
+		for _, l := range strings.Split(text, "\n") {
+			if msg, ok := strings.CutPrefix(l, "::msg:: "); ok {
+				return text, &aviso.Erro{Texto: msg, Causa: cmdErr}
+			}
+		}
+		return text, cmdErr
 	}
 	return text, nil
 }
@@ -175,8 +185,37 @@ func (r *Real) StartUpdate(ctx context.Context, version, commit string) error {
 	return err
 }
 
-func (r *Real) UpdateLog(ctx context.Context) (bool, string, error) {
-	out, err := r.helper(ctx, "", "update-status")
+// maintenanceFile é criado pelo atualizar.sh. Um arquivo esquecido (servidor desligado no meio) deixa de valer sozinho.
+const maintenanceFile = "/run/quasarfiles-manutencao"
+
+func (r *Real) Maintenance() (string, bool) {
+	st, err := os.Stat(maintenanceFile)
+	if err != nil || time.Since(st.ModTime()) > 5*time.Minute {
+		return "", false
+	}
+	b, _ := os.ReadFile(maintenanceFile)
+	return strings.TrimSpace(string(b)), true
+}
+
+func (r *Real) StartBackup(ctx context.Context, withFiles bool, dest string) error {
+	args := []string{"backup-start", "config"}
+	if withFiles {
+		args[1] = "arquivos"
+	}
+	if dest != "" {
+		args = append(args, dest)
+	}
+	_, err := r.helper(ctx, "", args...)
+	return err
+}
+
+func (r *Real) StartUninstall(ctx context.Context, mode, phrase string) error {
+	_, err := r.helper(ctx, "", "uninstall-start", mode, phrase)
+	return err
+}
+
+func (r *Real) JobLog(ctx context.Context, job string) (bool, string, error) {
+	out, err := r.helper(ctx, "", job+"-status")
 	if err != nil {
 		return false, "", err
 	}

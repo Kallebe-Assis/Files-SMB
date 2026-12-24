@@ -30,6 +30,24 @@ func TestParseUpdateLog(t *testing.T) {
 	}
 }
 
+func TestRegistroPorEtapas(t *testing.T) {
+	raw := "::alvo:: 0.1.9\n::inicio:: 2026-12-24T09:00:00-03:00\nFiles-SMB — atualização\n::step:: Obtendo o pacote\n::ok:: íntegro\n::step:: Cópia de segurança\n  [aviso] pouco espaço"
+	d := parseUpdateLog(true, raw)
+	if len(d.Steps) != 3 || d.Steps[0].Title != "Início" || d.Steps[2].State != "warn" || d.Warns != 1 || d.Steps[2].Lines[0].Text != "pouco espaço" {
+		t.Errorf("%+v", d.Steps)
+	}
+	if p := d.Phases(); p[0].State != "ok" || p[1].State != "now" || p[2].State != "" {
+		t.Errorf("%+v", p)
+	}
+	d = parseUpdateLog(false, raw+"\n::step:: Trocando os arquivos\n::error:: falhou\n::termino:: 2026-12-24T09:01:05-03:00\n::fim:: 1")
+	if d.OK || d.Steps[3].State != "bad" || d.Took() != "1 min 5 s" || d.End().OK || d.End().Detail != "falhou" {
+		t.Errorf("%+v", d)
+	}
+	if d = parseUpdateLog(false, "::alvo:: 0.1.9\n::fim:: 0"); !d.End().OK || d.Took() != "" { // registro de um helper antigo, sem horários
+		t.Errorf("%+v", d)
+	}
+}
+
 func TestAtualizacaoPeloPainel(t *testing.T) {
 	s, h := newTestServer(t)
 	calls := 0
@@ -56,14 +74,20 @@ func TestAtualizacaoPeloPainel(t *testing.T) {
 	if c := post(admin.ID, "errado"); c != http.StatusForbidden {
 		t.Errorf("sem CSRF: %d", c)
 	}
-	if run, _, _ := s.sys.UpdateLog(context.Background()); run {
+	if run, _, _ := s.sys.JobLog(context.Background(), "update"); run {
 		t.Error("a atualização não deveria ter começado")
 	}
 	if c := post(admin.ID, admin.CSRF); c != http.StatusSeeOther {
 		t.Errorf("admin: %d", c)
 	}
-	if run, _, _ := s.sys.UpdateLog(context.Background()); !run {
+	if run, _, _ := s.sys.JobLog(context.Background(), "update"); !run {
 		t.Error("a atualização deveria estar rodando")
+	}
+	if b := get(h, admin.ID, "/settings/server").Body.String(); !strings.Contains(b, `data-update-watch="0.1.9"`) || !strings.Contains(b, `id="upd-ok"`) || strings.Contains(b, "/settings/server/check") {
+		t.Error("a tela deveria mostrar a janela de andamento", b)
+	}
+	if b := get(h, admin.ID, "/settings/server/status").Body.String(); !strings.Contains(b, "Baixar e conferir") {
+		t.Error(b)
 	}
 	if calls != 1 {
 		t.Errorf("consultou o GitHub %d vezes (esperado: cache)", calls)

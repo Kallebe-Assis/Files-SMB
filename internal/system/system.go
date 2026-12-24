@@ -48,9 +48,23 @@ type System interface {
 	MountPoint(path string) string
 	// StartUpdate dispara o atualizar.sh (como root, fora do serviço do painel) para a versão publicada.
 	StartUpdate(ctx context.Context, version, commit string) error
-	// UpdateLog devolve se há atualização rodando e a saída da última feita pelo painel ("" = nenhuma).
-	UpdateLog(ctx context.Context) (running bool, log string, err error)
+	// Maintenance diz se o atualizar.sh está trocando a versão agora (e para qual).
+	Maintenance() (version string, on bool)
+	// StartBackup gera o backup no servidor, com ou sem os arquivos compartilhados. dest vazio = pasta padrão.
+	StartBackup(ctx context.Context, withFiles bool, dest string) error
+	// StartUninstall remove o painel. mode: "simples", "completa" ou "arquivos" (esvazia também as pastas
+	// compartilhadas); phrase é a frase digitada, conferida de novo pelo helper.
+	StartUninstall(ctx context.Context, mode, phrase string) error
+	// JobLog devolve se o trabalho está rodando e a saída da última vez ("" = nunca rodou).
+	JobLog(ctx context.Context, job string) (running bool, log string, err error)
 }
+
+// Trabalhos que rodam como root, fora do serviço do painel.
+const (
+	JobUpdate    = "update"
+	JobBackup    = "backup"
+	JobUninstall = "uninstall"
+)
 
 // CommandError carrega a saída do comando que falhou.
 type CommandError struct {

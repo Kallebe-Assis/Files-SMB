@@ -11,7 +11,7 @@
   </div>
 </div>
 
-{{with $d.Err}}<div class="alert error">Não foi possível listar os usuários: {{.}}</div>{{end}}
+{{with $d.Err}}<div class="alert error">{{.}}</div>{{end}}
 
 <section class="panel flush has-menus">
 {{if $d.Rows}}
@@ -32,7 +32,7 @@
           <button type="button" role="menuitem" hx-get="/users/shares?name={{.Name}}" hx-target="#modal">Pastas</button>
           {{if not .Admin}}<button type="button" role="menuitem" hx-get="/users/perms?name={{.Name}}" hx-target="#modal">Permissões</button>{{end}}
           <button type="button" role="menuitem" hx-get="/users/password?name={{.Name}}" hx-target="#modal">Alterar senha</button>
-          <form hx-post="/users/admin"{{if .Admin}} hx-confirm="Tirar “{{.Name}}” dos administradores? Ele continua vendo os arquivos dele."{{else}} hx-confirm="Tornar “{{.Name}}” administrador? Ele poderá mexer em compartilhamentos, usuários e no serviço."{{end}}>
+          <form hx-post="/users/admin"{{if .Admin}} hx-confirm="A pessoa continua vendo os próprios arquivos." data-confirm-title="Tirar “{{.Name}}” dos administradores?" data-confirm-ok="Tirar"{{else}} hx-confirm="A pessoa poderá mexer em compartilhamentos, usuários e no serviço." data-confirm-title="Tornar “{{.Name}}” administrador?" data-confirm-ok="Tornar administrador"{{end}}>
             <input type="hidden" name="name" value="{{.Name}}">
             {{if .Admin}}<input type="hidden" name="admin" value="0"><button type="submit" role="menuitem">Tirar administrador</button>
             {{else}}<input type="hidden" name="admin" value="1"><button type="submit" role="menuitem">Tornar administrador</button>{{end}}
@@ -42,7 +42,7 @@
             {{if .Disabled}}<input type="hidden" name="enable" value="1"><button type="submit" role="menuitem">Desbloquear</button>
             {{else}}<input type="hidden" name="enable" value="0"><button type="submit" role="menuitem">Bloquear</button>{{end}}
           </form>
-          <form hx-post="/users/delete" hx-confirm="Remover o usuário “{{.Name}}” do Samba? Se a conta Linux foi criada pelo painel, ela também é apagada.">
+          <form hx-post="/users/delete" hx-confirm="A pessoa perde o acesso às pastas de rede e ao painel. Se a conta Linux foi criada pelo painel, ela também é apagada." data-confirm-title="Remover o usuário “{{.Name}}”?" data-confirm-ok="Remover" data-confirm-danger>
             <input type="hidden" name="name" value="{{.Name}}">
             <button class="danger" type="submit" role="menuitem">Remover</button>
           </form>

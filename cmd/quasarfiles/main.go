@@ -11,18 +11,22 @@ package main
 import (
 	"bufio"
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"log"
 	"net/http"
 	"os"
+	"os/signal"
 	"path"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/Kallebe-Assis/Files-SMB/internal/auth"
 	"github.com/Kallebe-Assis/Files-SMB/internal/buildinfo"
+	"github.com/Kallebe-Assis/Files-SMB/internal/support"
 	"github.com/Kallebe-Assis/Files-SMB/internal/system"
 	"github.com/Kallebe-Assis/Files-SMB/internal/update"
 	"github.com/Kallebe-Assis/Files-SMB/internal/web"
@@ -130,6 +134,10 @@ func serve(args []string) {
 			return []update.Release{{Version: "0.1.99", Commit: "abcdef0", Title: "Versão de exemplo do modo demonstração", Published: time.Now().Add(-2 * time.Hour)}}, nil
 		}
 	}
+	desk := support.NewCentral(env("QF_CENTRAL_URL", ""), env("QF_LICENSE_KEY", ""), filepath.Join(*dataDir, "install-id"))
+	if *demo {
+		desk = support.NewDemo(support.User{ID: "painel-admin", Name: "admin"})
+	}
 	srv, err := web.New(web.Config{
 		AllowedRoots:  allowed,
 		SecureCookies: *cert != "",
@@ -140,6 +148,7 @@ func serve(args []string) {
 		SettingsFile:  filepath.Join(*dataDir, "settings.json"),
 		ExtraAddr:     extraAddr,
 		Updates:       updates,
+		Support:       desk,
 	}, sys)
 	if err != nil {
 		log.Fatal(err)
@@ -160,12 +169,31 @@ func serve(args []string) {
 		scheme = "https"
 	}
 	log.Printf("Files-SMB %s em %s://%s (demo=%v)", buildinfo.Version, scheme, *listen, *demo)
-	if *cert != "" {
-		err = httpSrv.ListenAndServeTLS(*cert, *key)
-	} else {
-		err = httpSrv.ListenAndServe()
+	go func() {
+		var err error
+		if *cert != "" {
+			err = httpSrv.ListenAndServeTLS(*cert, *key)
+		} else {
+			err = httpSrv.ListenAndServe()
+		}
+		if !errors.Is(err, http.ErrServerClosed) {
+			log.Fatal(err)
+		}
+	}()
+
+	// Ao parar (systemctl stop, atualização), termina os envios e downloads em andamento antes de sair.
+	sig, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
+	<-sig.Done()
+	stop() // um segundo sinal encerra na hora
+	log.Print("encerrando: esperando o que está em andamento")
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	srv.Shutdown(ctx)
+	if err := httpSrv.Shutdown(ctx); err != nil {
+		log.Printf("encerrado com pedidos em andamento: %v", err)
+		return
 	}
-	log.Fatal(err)
+	log.Print("encerrado")
 }
 
 const demoConf = `# smb.conf de demonstração do Files-SMB

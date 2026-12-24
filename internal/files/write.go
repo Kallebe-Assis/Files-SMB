@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/Kallebe-Assis/Files-SMB/internal/aviso"
 )
 
 // Gravação pelo painel: enviar, mover e excluir. Como na leitura, tudo passa por os.Root e não sai da
@@ -20,13 +22,13 @@ import (
 
 var (
 	// ErrExists: já há um item com o mesmo nome no destino.
-	ErrExists = errors.New("já existe um item com esse nome na pasta de destino")
+	ErrExists = aviso.Novo("já existe um item com esse nome na pasta de destino")
 	// ErrInside: tentativa de mover uma pasta para dentro dela mesma.
-	ErrInside = errors.New("não dá para mover uma pasta para dentro dela mesma")
+	ErrInside = aviso.Novo("não dá para mover uma pasta para dentro dela mesma")
 	// ErrSame: o item já está na pasta escolhida.
-	ErrSame = errors.New("o item já está nessa pasta")
+	ErrSame = aviso.Novo("o item já está nessa pasta")
 	// ErrLeftover: a cópia para outro disco ficou completa, mas sobrou algo na origem.
-	ErrLeftover = errors.New("o item foi copiado para o destino, mas parte do original não pôde ser apagada")
+	ErrLeftover = aviso.Novo("o item foi copiado para o destino, mas parte do original não pôde ser apagada")
 )
 
 // O que fazer quando o nome enviado já existe.
@@ -427,12 +429,12 @@ func (c *copier) copy(from, to string) error {
 			return err
 		}
 		if n != st.Size() {
-			return fmt.Errorf("“%s” mudou durante a cópia; tente de novo", path.Base(from))
+			return aviso.Novo(fmt.Sprintf("“%s” mudou durante a cópia; tente de novo", path.Base(from)))
 		}
 		c.done = append(c.done, copied{rel: from, size: st.Size(), mod: st.ModTime()})
 		return nil
 	}
-	return fmt.Errorf("“%s” é um atalho ou arquivo especial e não pode ir para outro disco", path.Base(from))
+	return aviso.Novo(fmt.Sprintf("“%s” é um atalho ou arquivo especial e não pode ir para outro disco", path.Base(from)))
 }
 
 func readNames(r *os.Root, rel string) ([]string, error) {

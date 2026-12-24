@@ -1,0 +1,107 @@
+{{define "backup_state"}}<div id="backup" class="revela"{{if .Running}} hx-get="/settings/server/backup" hx-trigger="every 2s" hx-swap="outerHTML"{{end}}>
+<div class="ver-state">
+  {{if .Err}}<span class="mark bad">{{template "icon-bad"}}</span><div class="ver-text"><strong>Backup</strong><span class="sub">{{.Err}}</span></div>
+  {{else if .Running}}<span class="spinner big" aria-hidden="true"></span><div class="ver-text"><strong>Backup em andamento</strong><span class="sub" role="status">{{or .Step "Iniciando"}}. Pode sair desta tela: ele continua no servidor.</span></div>
+  {{else if not .Steps}}<span class="mark">{{template "icon-box"}}</span><div class="ver-text"><strong>Nenhum backup feito por aqui</strong><span class="sub">Guarda a configuração e os usuários e, se quiser, também os arquivos.</span></div>
+  {{else if .OK}}<span class="mark good">{{template "icon-ok"}}</span><div class="ver-text"><strong>Último backup concluído</strong><span class="sub">{{data .Started}}{{with .Took}} · levou {{.}}{{end}}</span></div>
+  {{else}}<span class="mark bad">{{template "icon-bad"}}</span><div class="ver-text"><strong>O último backup falhou</strong><span class="err wrap">{{.Why}}</span></div>{{end}}
+  {{if not .Running}}<div class="actions"><button type="button" class="btn" hx-get="/settings/server/backup/new" hx-target="#modal">Fazer backup</button></div>{{end}}
+</div>
+{{if and .File .OK (not .Running)}}<p class="arquivo-backup"><code class="wrap">{{.File}}</code><button type="button" class="copy-icon" data-copy="{{.File}}" title="Copiar o caminho" aria-label="Copiar o caminho">{{template "icon-copy"}}</button></p>{{end}}
+</div>{{end}}
+
+{{define "icon-box"}}<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h16v11a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1Z"/><path d="M3 4h18v4H3Z"/><path d="M10 12h4"/></svg>{{end}}
+
+{{define "backup_form"}}
+<div class="modal-backdrop">
+<div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+<form hx-post="/settings/server/backup" hx-target="#modal" hx-disabled-elt="find button[type=submit]">
+  <header class="modal-head"><h2 id="modal-title">Fazer backup</h2><button type="button" class="btn ghost small" data-modal-close>Fechar</button></header>
+  <div class="modal-body cols">
+    {{with .Err}}<div class="alert error inteira">{{.}}</div>{{end}}
+    <fieldset class="field"><legend>O que guardar</legend>
+      <div class="opcoes em-pe">
+        <label class="opcao"><input type="radio" name="what" value="config"{{if not .Files}} checked{{end}}><span><strong>Configuração e usuários</strong><span class="sub">Compartilhamentos, contas do Samba, permissões e ajustes do painel. Leva segundos.</span></span></label>
+        <label class="opcao"><input type="radio" name="what" value="arquivos"{{if .Files}} checked{{end}}><span><strong>Tudo, com os arquivos compartilhados</strong><span class="sub">Pode demorar e ocupar bastante espaço. O espaço livre é conferido antes.</span></span></label>
+      </div>
+    </fieldset>
+    <div>
+      <label class="field">Guardar em
+        <input name="dest" class="mono" value="{{.Dest}}" required maxlength="400">
+        <span class="hint">Uma pasta deste servidor: <code>{{.Def}}</code> ou dentro de {{.Roots}}, fora das pastas compartilhadas.</span>
+      </label>
+      <div class="nota"><strong>Leve uma cópia para outro lugar</strong><p>Um backup no mesmo disco se perde junto com ele. O arquivo tem senhas cifradas e só o root do servidor consegue ler.</p></div>
+    </div>
+  </div>
+  <footer class="modal-foot"><button type="button" class="btn ghost" data-modal-close>Cancelar</button><button type="submit" class="btn primary">Iniciar backup</button></footer>
+</form>
+</div>
+</div>
+{{end}}
+
+{{define "remove_form"}}
+<div class="modal-backdrop">
+<div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+<form class="remover" hx-post="/settings/server/remove" hx-target="#modal" hx-disabled-elt="find button[type=submit]" data-passos="{{.Step}}" autocomplete="off">
+  <header class="modal-head"><h2 id="modal-title">Remover o Files-SMB</h2><button type="button" class="btn ghost small" data-modal-close>Fechar</button></header>
+  <ol class="trilha" aria-label="Etapas"><li>Backup</li><li>O que remover</li><li>Digitar e senha</li><li>Segurar</li></ol>
+  <div class="modal-body">
+    {{with .Err}}<div class="alert error">{{.}}</div>{{end}}
+    <section data-passo="1" class="cols">
+      <div>
+        <h3>Antes de tudo, faça um backup</h3>
+        <p class="muted">Depois de remover, não há como voltar atrás. O backup fica guardado no servidor e não é apagado junto.</p>
+        <button type="button" class="btn primary" hx-get="/settings/server/backup/new" hx-target="#modal">Fazer um backup agora</button>
+      </div>
+      <div class="nota">{{with .Backup}}{{if and .File .OK}}<strong>Último backup</strong><p>{{data .Started}}</p><p><code class="wrap">{{.File}}</code></p>{{else}}<strong>Nenhum backup concluído por aqui</strong><p>Você pode continuar sem um, por sua conta.</p>{{end}}{{end}}</div>
+    </section>
+    <section data-passo="2" class="cols" hidden>
+      <fieldset class="field"><legend>O que remover</legend>
+        <div class="opcoes em-pe">
+          <label class="opcao"><input type="radio" name="mode" value="simples"{{if eq .Mode "simples"}} checked{{end}}><span><strong>Só o programa</strong><span class="sub">As configurações e permissões do painel ficam guardadas, para uma nova instalação.</span></span></label>
+          <label class="opcao"><input type="radio" name="mode" value="completa"{{if eq .Mode "completa"}} checked{{end}}><span><strong>Programa e dados do painel</strong><span class="sub">Apaga também o administrador, as permissões e os ajustes do painel.</span></span></label>
+          <label class="opcao perigosa"><input type="radio" name="mode" value="arquivos"{{if eq .Mode "arquivos"}} checked{{end}}><span><strong>Tudo, inclusive os arquivos compartilhados</strong><span class="sub">Esvazia as pastas compartilhadas. Não há como recuperar sem um backup.</span></span></label>
+        </div>
+      </fieldset>
+      <div>
+        <div class="nota so-fica"><strong>O que continua no servidor</strong><p>O Samba, os compartilhamentos com seus arquivos e as contas dos usuários. As pastas de rede seguem funcionando.</p></div>
+        <div class="nota so-arquivos perigosa"><strong>Pastas que serão esvaziadas</strong>
+          <ul>{{range .Shares}}<li><span class="strong">{{.Name}}</span> <code class="wrap">{{.Path}}</code> <span class="muted" hx-target="this" hx-disabled-elt="unset" hx-get="/shares/stats?name={{.Name}}" hx-trigger="load" hx-swap="innerHTML">calculando</span></li>{{else}}<li>Nenhuma</li>{{end}}</ul>
+          {{with .Outside}}<p class="sub">Não serão tocadas, por ficarem fora das pastas permitidas: {{range $i, $s := .}}{{if $i}}, {{end}}{{$s.Name}}{{end}}.</p>{{end}}
+        </div>
+        <label class="check"><input type="checkbox" name="aware" required{{if gt .Step 2}} checked{{end}}> <span>Entendo o que será removido e que não dá para desfazer.</span></label>
+      </div>
+    </section>
+    <section data-passo="3" class="cols" hidden>
+      <label class="field">Digite a frase para confirmar
+        <span class="frase so-fica">DESINSTALAR</span><span class="frase so-arquivos">APAGAR ARQUIVOS</span>
+        <input name="phrase" required autocomplete="off" spellcheck="false" autocapitalize="characters" data-frase>
+        <span class="hint">Exatamente como acima, em maiúsculas.</span>
+      </label>
+      <label class="field">Senha da sua conta ({{.User}})
+        <input type="password" name="password" required maxlength="128" autocomplete="current-password">
+        <span class="hint">A mesma que você usa para entrar no painel.</span>
+      </label>
+    </section>
+    <section data-passo="4" class="ultima" hidden>
+      <h3>Última confirmação</h3>
+      <p class="so-fica">O painel será removido deste servidor.</p>
+      <p class="so-arquivos st bad">Os arquivos das pastas compartilhadas e o painel serão apagados deste servidor.</p>
+      <button type="submit" class="btn primary perigo segurar" data-segurar="4000">Segure por 4 segundos para remover</button>
+      <p class="hint">Soltar antes de encher cancela.</p>
+    </section>
+  </div>
+  <footer class="modal-foot"><button type="button" class="btn ghost" data-modal-close>Cancelar</button><button type="button" class="btn" data-passo-volta>Voltar</button><button type="button" class="btn primary" data-passo-vai>Continuar</button></footer>
+</form>
+</div>
+</div>
+{{end}}
+
+{{define "remove_progress"}}{{if .Err}}<div class="upd" data-remove-watch><p class="muted">{{.Err}}</p></div>{{else if .Running}}<div class="upd" data-remove-watch>
+  <div class="upd-top"><span class="spinner big" aria-hidden="true"></span><div><h2 id="upd-title">Removendo o Files-SMB</h2><p class="muted" role="status" data-remove-note>{{or .Step "Iniciando"}}</p></div></div>
+  <ol class="steps">{{template "update_log" .Steps}}</ol>
+  <p class="hint">Quando terminar, este endereço deixa de abrir.</p>
+</div>{{else if .Failed}}<div class="upd upd-end"><span class="mark big bad">{{template "icon-bad"}}</span><h2 id="upd-title">A remoção não foi concluída</h2><p class="upd-detail wrap">{{.Why}}</p><a class="btn primary" href="/settings/server">Voltar</a></div>
+{{else}}{{template "remove_done"}}{{end}}{{end}}
+
+{{define "remove_done"}}<div class="upd upd-end"><span class="mark big good">{{template "icon-ok"}}</span><h2 id="upd-title">Files-SMB removido</h2><p class="muted" role="status">O painel não está mais neste servidor. O Samba continua instalado. Pode fechar esta janela.</p></div>{{end}}

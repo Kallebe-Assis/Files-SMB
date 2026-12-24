@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Kallebe-Assis/Files-SMB/internal/aviso"
 	"github.com/Kallebe-Assis/Files-SMB/internal/smbconf"
 )
 
@@ -27,8 +28,10 @@ type Fake struct {
 	smbd  string
 	upd   time.Time // início da atualização simulada
 	updV  string
+	jobs  map[string]*fakeJob // backup e remoção simulados
 
 	Groups map[string][]string // grupo -> usuários (testes)
+	Maint  string              // força a manutenção (testes)
 }
 
 // NewFake cria a simulação com alguns usuários; os arquivos dos compartilhamentos ficam em fsDir.
@@ -103,7 +106,7 @@ func (f *Fake) AddUser(_ context.Context, name, pw string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if _, ok := f.users[name]; ok {
-		return &CommandError{Output: "usuário já existe"}
+		return aviso.Novo("Esse usuário já existe.")
 	}
 	f.users[name] = false
 	f.pw[name] = pw
@@ -114,7 +117,7 @@ func (f *Fake) SetPassword(_ context.Context, name, pw string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if _, ok := f.users[name]; !ok {
-		return &CommandError{Output: "usuário não encontrado"}
+		return aviso.Novo("Usuário não encontrado.")
 	}
 	f.pw[name] = pw
 	return nil
@@ -188,14 +191,75 @@ func (f *Fake) StartUpdate(_ context.Context, version, _ string) error {
 	return nil
 }
 
-func (f *Fake) UpdateLog(context.Context) (bool, string, error) {
+// Maintenance do demo: o aviso aparece no meio da atualização simulada.
+func (f *Fake) Maintenance() (string, bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.Maint != "" {
+		return f.Maint, true
+	}
+	d := time.Since(f.upd)
+	return f.updV, !f.upd.IsZero() && d > 2*time.Second && d < 9*time.Second
+}
+
+type fakeJob struct {
+	start time.Time
+	lines []string
+}
+
+func (f *Fake) startJob(job string, lines ...string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.jobs == nil {
+		f.jobs = map[string]*fakeJob{}
+	}
+	now := time.Now()
+	f.jobs[job] = &fakeJob{now, append(append([]string{"::inicio:: " + now.Format(time.RFC3339)}, lines...),
+		"::termino:: "+now.Add(time.Duration(len(lines)+1)*time.Second).Format(time.RFC3339)+"\n::fim:: 0")}
+}
+
+// StartBackup do demo só simula: nenhum arquivo é criado.
+func (f *Fake) StartBackup(_ context.Context, withFiles bool, dest string) error {
+	if dest == "" {
+		dest = "/var/backups/files-smb"
+	}
+	what := "configuração e usuários"
+	if withFiles {
+		what += " e arquivos"
+	}
+	f.startJob(JobBackup, "::step:: Preparando o backup\n::ok:: espaço suficiente em "+dest, "::step:: Copiando\n::info:: "+what,
+		"::ok:: cópia terminada", "::step:: Conferindo o backup\n::ok:: backup conferido: 12M (simulado)\n::arquivo:: "+dest+"/files-smb-backup-20261224-101500.tar.gz")
+	return nil
+}
+
+// StartUninstall do demo confere a frase como o helper, mas não remove nada.
+func (f *Fake) StartUninstall(_ context.Context, mode, phrase string) error {
+	want := map[string]string{"simples": "DESINSTALAR", "completa": "DESINSTALAR", "arquivos": "APAGAR ARQUIVOS"}[mode]
+	if want == "" || phrase != want {
+		return aviso.Novo("Confirmação inválida: nada foi removido.")
+	}
+	f.startJob(JobUninstall, "::step:: Removendo o painel (simulação)", "::ok:: serviço parado", "::ok:: arquivos do programa apagados", "::info:: modo demonstração: nada foi removido")
+	return nil
+}
+
+func (f *Fake) JobLog(_ context.Context, job string) (bool, string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if job != JobUpdate {
+		j := f.jobs[job]
+		if j == nil {
+			return false, "", nil
+		}
+		n := min(int(time.Since(j.start)/time.Second)+1, len(j.lines))
+		return n < len(j.lines), strings.Join(j.lines[:n], "\n"), nil
+	}
 	if f.upd.IsZero() {
 		return false, "", nil
 	}
-	lines := []string{"::alvo:: " + f.updV, "::step:: Obtendo o pacote", "::ok:: pacote íntegro (gzip -t)", "::step:: Cópia de segurança",
-		"::ok:: versão atual salva", "::step:: Trocando os arquivos (simulado)", "::ok:: painel iniciado", "::fim:: 0"}
+	lines := []string{"::alvo:: " + f.updV + "\n::inicio:: " + f.upd.Format(time.RFC3339), "::step:: Obtendo o pacote", "::ok:: pacote íntegro (gzip -t)",
+		"::step:: Conferindo o pacote novo\n::ok:: versão do binário confere com o arquivo VERSION", "::step:: Cópia de segurança\n::ok:: versão atual salva\n::info:: mantidas as 3 últimas cópias dos arquivos",
+		"::step:: Trocando os arquivos\n::ok:: painel parado", "::ok:: binário novo instalado e conferido (sha256)", "::step:: Iniciando a versão nova\n::ok:: versão nova respondendo (1s)",
+		"::step:: Verificando o servidor\n::ok:: tudo certo\n  [aviso] modo demonstração: nada foi instalado", "::termino:: " + f.upd.Add(9*time.Second).Format(time.RFC3339) + "\n::fim:: 0"}
 	n := int(time.Since(f.upd)/time.Second) + 1
 	if n >= len(lines) {
 		return false, strings.Join(lines, "\n"), nil

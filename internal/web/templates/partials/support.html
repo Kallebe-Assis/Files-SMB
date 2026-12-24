@@ -1,0 +1,61 @@
+{{define "ticket_list"}}<div class="revela">
+{{if .Err}}<section class="panel sem-suporte"><span class="mark bad">{{template "icon-bad"}}</span><div class="ver-text"><strong>Suporte indisponível</strong><span class="sub">{{.Err}}</span></div></section>
+{{else if .List}}
+<section class="panel flush"><table class="t-files">
+  <thead><tr><th>Assunto</th>{{if .All}}<th class="opt">Aberto por</th>{{end}}<th class="opt">Categoria</th><th>Situação</th><th>Atualizado</th></tr></thead>
+  <tbody>{{range .List}}<tr>
+    <td class="name"><a class="strong" href="/ajuda/chamado?id={{.ID}}">{{.Subject}}</a>{{if and .Mine .Unread}} <span class="contagem" title="Mensagens novas">{{.Unread}}</span>{{end}}<div class="sub">Chamado {{.Number}}</div></td>
+    {{if $.All}}<td class="opt">{{.Requester.Name}}</td>{{end}}
+    <td class="opt muted">{{.CategoryLabel}}</td>
+    <td><span class="situacao {{.Status}}">{{.Situation}}</span></td>
+    <td>{{data .Updated}}</td></tr>{{end}}</tbody>
+</table></section>
+{{else}}<section class="panel empty"><p>Nenhum chamado ainda. Conte o que aconteceu, e a equipe responde por aqui.</p><button class="btn primary" hx-get="/ajuda/novo" hx-target="#modal">Abrir o primeiro</button></section>{{end}}
+</div>{{end}}
+
+{{define "ticket_messages"}}{{range .Messages}}<article class="msg {{if eq .From "equipe"}}equipe{{else}}minha{{end}}">
+  <header>{{if eq .From "equipe"}}{{or .Author "Suporte"}} · equipe{{else}}{{.Author}}{{end}}</header>
+  <p>{{.Body}}</p>
+  {{range .Attachments}}{{if .URL}}<a class="msg-anexo" href="{{.URL}}" target="_blank" rel="noopener noreferrer">{{template "icon-clip"}}<span class="wrap">{{.Name}}</span> <span class="sub">{{bytes .Size}}</span></a>{{else}}<span class="msg-anexo">{{template "icon-clip"}}<span class="wrap">{{.Name}}</span> <span class="sub">{{bytes .Size}}</span></span>{{end}}{{end}}
+  <footer class="sub">{{data .Created}}</footer>
+</article>{{end}}{{end}}
+
+{{define "ticket_reply"}}<form class="responder" hx-post="/ajuda/responder" hx-encoding="multipart/form-data" hx-target="#resposta" hx-disabled-elt="find button[type=submit]">
+  {{with .Err}}<div class="alert error">{{.}}</div>{{end}}
+  <input type="hidden" name="id" value="{{.ID}}">
+  <textarea name="body" rows="3" maxlength="10000" required placeholder="Escreva sua resposta" aria-label="Sua resposta">{{.Body}}</textarea>
+  <div class="responder-pe">{{template "attach"}}<button class="btn primary" type="submit">Enviar resposta</button></div>
+</form>{{end}}
+
+{{define "attach"}}<div class="anexar" data-anexos><label class="btn">{{template "icon-clip"}}<span>Anexar</span><input type="file" name="files" multiple></label><span class="sub" data-anexos-lista>Até 5 arquivos de 10 MB</span></div>{{end}}
+
+{{define "ticket_form"}}
+<div class="modal-backdrop">
+<div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+<form hx-post="/ajuda/novo" hx-encoding="multipart/form-data" hx-target="#modal" hx-disabled-elt="find button[type=submit]">
+  <header class="modal-head"><h2 id="modal-title">Abrir chamado</h2><button type="button" class="btn ghost small" data-modal-close>Fechar</button></header>
+  <div class="modal-body cols">
+    {{with .Err}}<div class="alert error inteira">{{.}}</div>{{end}}
+    <div>
+      <label class="field">Assunto
+        <input name="subject" value="{{.Subject}}" required minlength="3" maxlength="160" autofocus placeholder="Resumo em uma frase">
+        {{with index .Errors "subject"}}<span class="err">{{.}}</span>{{end}}
+      </label>
+      <fieldset class="field"><legend>Categoria</legend>
+        <div class="opcoes">{{range .Categories}}<label class="opcao"><input type="radio" name="category" value="{{.Value}}"{{if eq .Value $.Category}} checked{{end}}><span>{{.Label}}</span></label>{{end}}</div>
+      </fieldset>
+      <div class="field">Anexos {{template "attach"}}</div>
+      <p class="hint">Vai junto a versão do Files-SMB. Não envie senhas.</p>
+    </div>
+    <label class="field cheia">Mensagem
+      <textarea name="message" required minlength="5" maxlength="10000" placeholder="O que aconteceu, em qual pasta ou tela, e desde quando.">{{.Message}}</textarea>
+      {{with index .Errors "message"}}<span class="err">{{.}}</span>{{end}}
+    </label>
+  </div>
+  <footer class="modal-foot"><button type="button" class="btn ghost" data-modal-close>Cancelar</button><button type="submit" class="btn primary">Abrir chamado</button></footer>
+</form>
+</div>
+</div>
+{{end}}
+
+{{define "icon-clip"}}<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.5-8.4a3.3 3.3 0 0 1 4.7 4.7l-8.4 8.4a1.7 1.7 0 0 1-2.4-2.4l7.7-7.6"/></svg>{{end}}

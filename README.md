@@ -30,19 +30,46 @@ Instalado, atualizado e removido pela **Central NQ**, seguindo o contrato (`Samb
 - **Validar e salvar:** toda alteração é gravada num arquivo temporário e validada com `testparm -s`. Depois o `smb.conf` atual vai para `/etc/samba/backups/` (ficam os 10 mais recentes), o novo é instalado e o `smbcontrol all reload-config` é executado, sem derrubar sessões.
 - **1º acesso:** a primeira tela cria o administrador do painel e depois some. Para recuperar o acesso, rode no servidor:
   `runuser -u quasarfiles -- quasarfiles set-admin -user admin`
-- `GET /api/v1/health` (sem login) devolve `{"ok":true,"version":…,"smbd":…,"admin_configured":…}`.
+- **Ajuda:** chamados de suporte (assunto, categoria, mensagem e anexos), com conversa, avaliação ao encerrar e um botão flutuante que mostra quantos aguardam resposta. Cada pessoa vê só os seus; administradores veem todos deste servidor. Se o suporte estiver fora, só essa tela avisa.
+- **Durante uma atualização:** todas as telas abertas mostram um aviso e as alterações ficam pausadas. Listas de envio já iniciadas terminam antes de o painel reiniciar (até 10 min).
+- **Ações sem volta** (excluir, remover usuário, parar o Samba, remover o painel) pedem para segurar o botão. Soltar antes cancela.
+- **Erros:** a tela mostra uma frase simples e, quando há detalhe técnico, um código. O detalhe fica em `journalctl -u quasarfiles`; procure pelo código.
+- `GET /api/health` (sem login) confere o Samba, o `smb.conf` e a pasta de dados: responde 200 ou 503 com `{"ok":…,"version":…,"checks":{…}}`. Use este para monitorar.
+- `GET /api/v1/health` (sem login) só diz se o painel está no ar, para os scripts e a Central: `{"ok":true,"version":…,"smbd":…,"admin_configured":…,"busy":…}` (`busy` = envios em andamento).
 
 ## Pela Central NQ
 
 | Ação | Script (no pacote) | O que faz |
 |---|---|---|
 | Instalar | `instalar.sh` | Instala samba/sudo/curl, cria o usuário `quasarfiles`, o helper, o sudoers e o serviço. Num Samba recém-instalado, liga SMB3 como mínimo. Porta: `--porta`, depois `NQ_PORT`, depois 8445. |
-| Atualizar | `atualizar.sh` | Salva a versão atual, troca, espera o `/api/v1/health` e **volta sozinho** se não subir. Não reinicia o Samba. |
-| Desinstalar | `desinstalar.sh` | Sem terminal: `--simples`, que remove só o painel. `--completa` (em `uninstall_args`) apaga também os dados do painel. **O Samba, o smb.conf, os shares, os arquivos e os usuários nunca são apagados.** |
+| Atualizar | `atualizar.sh` | Avisa quem está usando, espera os envios em andamento, salva a versão atual, troca, espera o `/api/v1/health` e **volta sozinho** se não subir. Não reinicia o Samba. |
+| Desinstalar | `desinstalar.sh` | Sem terminal: `--simples`, que remove só o painel. `--completa` (em `uninstall_args`) ou `REMOVER_DADOS=1` apagam também os dados do painel. **O Samba, o smb.conf, os compartilhamentos e os usuários nunca são apagados.** Os arquivos só com `--apagar-arquivos` (ver «Remover»). |
+
+### Só com o link do GitHub
+
+```bash
+git clone https://github.com/Kallebe-Assis/Files-SMB.git && cd Files-SMB
+cp .env.example .env   # opcional: porta, domínio, pastas permitidas, HTTPS
+bash scripts/instalar.sh
+```
+
+O instalador baixa o pacote pronto da Release do commit (se ela ainda estiver sendo gerada, espera até 5 min; se não existir, usa a última). Para atualizar: `git pull && bash scripts/atualizar.sh`. O `.env` só vale na primeira instalação; depois, edite `/etc/quasarfiles/quasarfiles.env`.
+
+### Backup
+
+Em Configurações → Servidor → *Fazer backup*, ou `bash /opt/quasarfiles/backup.sh [--com-arquivos] [--destino PASTA]`. Guarda o `smb.conf`, os usuários do Samba e os dados do painel e, se pedido, os arquivos compartilhados. Vai para `/var/backups/files-smb`, legível só pelo root: ele contém as senhas do Samba em forma de hash. Copie para outro lugar. A restauração é manual.
+
+### Remover
+
+Em Configurações → Servidor → *Remover* (só administradores): oferece um backup, pergunta o que remover, pede uma frase digitada e a senha, e por fim segurar o botão por 4 segundos. Uma das opções apaga também os arquivos das pastas compartilhadas.
+
+Pelo terminal do servidor: `bash /opt/quasarfiles/desinstalar.sh --apagar-arquivos` oferece o backup, pede o nome do servidor e a frase `APAGAR ARQUIVOS` e espera 10 segundos. Sem terminal, recusa. Nada é apagado se houver um backup ou outro disco montado dentro de uma das pastas. Atalhos não são seguidos.
 
 ### Atualizar pelo painel
 
-Em Configurações → Servidor, *Atualizar agora* pede a versão mais nova ao `qf-helper update-start`. O helper roda como root e:
+Em Configurações → Servidor aparecem a versão instalada, o que muda na nova e o registro da última atualização, por etapas. Uma janela pede a confirmação, acompanha as fases e avisa no fim: como o painel reinicia, é preciso entrar de novo.
+
+*Atualizar agora* pede a versão mais nova ao `qf-helper update-start`. O helper roda como root e:
 - monta o endereço do pacote sozinho (sempre a Release `build-<commit>` deste repositório, por HTTPS) e recusa versão igual ou mais antiga;
 - roda o mesmo `/opt/quasarfiles/atualizar.sh` numa unidade própria do systemd (`quasarfiles-atualizar`), que continua enquanto o painel reinicia;
 - grava a saída em `/var/log/quasarfiles/painel-atualizacao.log`, mostrada na aba.
@@ -58,7 +85,7 @@ O contrato é seguido em todos os scripts:
 
 O `nq-project.json` informa à Central os scripts, o pacote (`release`, `*linux-amd64.tar.gz`), as versões por commit, `/opt/quasarfiles` e a porta 8445.
 
-Testado num Debian 12 com systemd (Docker), simulando o lançador da Central: instalação, reinstalação, atualização, volta automática com pacote quebrado, cancelamento (143), porta incompatível (2), remoção simples e completa.
+Testado num Debian 12 com systemd (Docker), simulando o lançador da Central: instalação, reinstalação, atualização, volta automática com pacote quebrado, cancelamento (143), porta incompatível (2), remoção simples e completa. Também: instalação a partir do repositório clonado, atualização com envio em andamento, backup e remoção com os arquivos.
 
 ## Versões: cada commit na main é uma versão
 
@@ -89,7 +116,7 @@ Na primeira vez, crie o repositório vazio no GitHub e cole o link em `REPO_URL`
 | Caminho | Conteúdo |
 |---|---|
 | `/opt/quasarfiles/` | `bin/quasarfiles`, `bin/qf-helper` (root 755), scripts de manutenção e `VERSION` |
-| `/etc/quasarfiles/quasarfiles.env` | porta, pastas permitidas e TLS (`root:quasarfiles 640`) |
+| `/etc/quasarfiles/quasarfiles.env` | porta, pastas permitidas, TLS e, se veio da Central, a chave usada para assinar os chamados (`root:quasarfiles 640`) |
 | `/var/lib/quasarfiles/` | `admin.json`, `admins.json`, `permissoes.json` e a área de preparo do smb.conf (do usuário `quasarfiles`) |
 | `/var/lib/quasarfiles-root/backups/` | as 3 últimas versões do programa, para a volta automática |
 | `/etc/samba/backups/` | `smb.conf.original` e as cópias de cada alteração |
@@ -129,10 +156,12 @@ internal/samba/      modelo de compartilhamento + validação
 internal/system/     chamadas ao helper (Real) e simulação (Fake)
 internal/auth/       senha, admin do 1º acesso, sessões, limite de tentativas
 internal/update/     versões publicadas no GitHub (consulta)
+internal/support/    chamados de suporte na Central (assinados com a chave de licença)
+internal/aviso/      erros com texto para a pessoa e causa para o registro
 internal/files/      leitura, envio, movimentação e exclusão dentro dos compartilhamentos
 internal/web/        rotas, templates e estáticos (htmx 2.0.4 versionado, embutidos no binário)
 deploy/              helper, sudoers, unidade systemd
-scripts/             instalar, atualizar, desinstalar, verificar, lib, build-release
+scripts/             instalar, atualizar, desinstalar, backup, verificar, lib, build-release
 ```
 
 ## Próximas fases (roteiro)

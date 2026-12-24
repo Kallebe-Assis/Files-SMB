@@ -1,11 +1,34 @@
 {{define "content"}}{{$d := .Data}}
 {{template "settings_head" .}}
-<section class="panel account">
-  <div class="title-row"><h2>Atualização</h2>
-    <span class="tip info" tabindex="0" aria-label="Informações">{{template "icon-info"}}<span class="tip-box" role="tooltip">Baixa a versão publicada no GitHub e roda o atualizar.sh. A versão atual é guardada antes e volta sozinha se a nova não subir. O Samba não é reiniciado: quem está usando as pastas não percebe.</span></span>
+<div class="server">
+<section class="panel ver-card">
+  <div class="ver-now">
+    <div>
+      <div class="title-row"><span class="label">Versão instalada</span>
+        <span class="tip info" tabindex="0" aria-label="Informações">{{template "icon-info"}}<span class="tip-box" role="tooltip">As versões vêm do GitHub. Ao atualizar, a versão atual é guardada antes e volta sozinha se a nova não subir.</span></span>
+      </div>
+      <div class="ver-num">{{$d.Version}}</div>
+      <span class="sub">{{$d.Commit}}{{if not $d.Built.IsZero}} · gerada em {{data $d.Built}}{{end}}</span>
+    </div>
   </div>
-  <p>Versão instalada: <strong>{{$d.Version}}</strong> <span class="muted">({{$d.Commit}}){{if not $d.Built.IsZero}}, gerada em {{data $d.Built}}{{end}}</span></p>
-  {{if not (and $d.Status $d.Status.Running)}}<div id="update-check" hx-get="/settings/server/check" hx-trigger="load">{{template "lazy" "Verificando se há versão nova…"}}</div>{{end}}
+  <div id="update-check" class="ver-check"{{if not (and $d.Status $d.Status.Running)}} hx-get="/settings/server/check" hx-trigger="load"{{end}}>{{if and $d.Status $d.Status.Running}}<p class="muted">Atualização em andamento.</p>{{else}}{{template "skel_state"}}{{end}}</div>
 </section>
-{{template "update_status" $d.Status}}
+{{with $d.Status}}{{if not .Running}}{{template "update_last" .}}{{end}}{{end}}
+<h2 class="section-title">Backup</h2>
+<section class="panel ver-check">{{template "backup_state" $d.Backup}}</section>
+<h2 class="section-title">Remover</h2>
+<section class="panel ver-check"><div class="ver-state"><div class="ver-text"><strong>Remover o Files-SMB deste servidor</strong><span class="sub">Oferece um backup antes e pede três confirmações. O Samba continua instalado.</span></div>
+  <div class="actions"><button type="button" class="btn danger" hx-get="/settings/server/remove" hx-target="#modal">Remover</button></div></div></section>
+</div>
+{{if $d.Removal.Running}}
+<div class="modal-backdrop"><div class="modal upd-modal" role="dialog" aria-modal="true" aria-labelledby="upd-title">{{template "remove_progress" $d.Removal}}</div></div>
+<template id="removido">{{template "remove_done"}}</template>
+{{end}}
+{{with $d.Status}}{{if .Running}}
+<div class="modal-backdrop">
+  <div class="modal upd-modal" role="dialog" aria-modal="true" aria-labelledby="upd-title">{{template "update_progress" .}}</div>
+</div>
+<template id="upd-ok">{{template "update_end" $d.EndOK}}</template>
+<template id="upd-falhou">{{template "update_end" $d.EndFail}}</template>
+{{end}}{{end}}
 {{end}}

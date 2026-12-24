@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/Kallebe-Assis/Files-SMB/internal/auth"
+	"github.com/Kallebe-Assis/Files-SMB/internal/aviso"
 )
 
 // Configurações → Domínio.
@@ -65,7 +67,7 @@ func (s *Server) startExtra(on bool) (err error) {
 	defer func() {
 		s.extraErr = ""
 		if err != nil {
-			s.extraErr = err.Error()
+			s.extraErr = cmp.Or(aviso.Texto(err), "o motivo está no registro do painel")
 		}
 	}()
 	if !on {
@@ -82,15 +84,15 @@ func (s *Server) startExtra(on bool) (err error) {
 		return nil
 	}
 	if s.cfg.SecureCookies {
-		return errors.New("o painel está em HTTPS; a porta 80 (HTTP) não pode ser usada junto")
+		return aviso.Novo("o painel está em HTTPS; a porta 80 (HTTP) não pode ser usada junto")
 	}
 	ln, lerr := net.Listen("tcp", s.cfg.ExtraAddr)
 	if lerr != nil {
 		if strings.Contains(lerr.Error(), "permission denied") {
-			return errors.New("sem permissão para abrir a porta 80 (atualize o painel pela Central para liberar)")
+			return aviso.Novo("sem permissão para abrir a porta 80 (atualize o painel pela Central para liberar)")
 		}
 		if strings.Contains(lerr.Error(), "address already in use") {
-			return errors.New("a porta 80 já está em uso por outro programa neste servidor")
+			return aviso.Novo("a porta 80 já está em uso por outro programa neste servidor")
 		}
 		return lerr
 	}
@@ -157,14 +159,14 @@ func (s *Server) settingsSave(w http.ResponseWriter, r *http.Request, sess *auth
 		return
 	}
 	if err := s.startExtra(st.Port80); err != nil {
-		d.Errors["port80"] = "Não foi possível abrir a porta 80: " + err.Error()
+		d.Errors["port80"] = falha("Não foi possível abrir a porta 80", err)
 		st.Port80 = false
 		d.Settings.Port80 = false
 		s.render(w, r, "settings", s.settingsTab(sess, "Domínio", "domain", d))
 		return
 	}
 	if err := saveSettings(s.cfg.SettingsFile, st); err != nil {
-		d.Errors["domain"] = "Não foi possível gravar: " + err.Error()
+		d.Errors["domain"] = falha("Não foi possível gravar", err)
 		s.render(w, r, "settings", s.settingsTab(sess, "Domínio", "domain", d))
 		return
 	}

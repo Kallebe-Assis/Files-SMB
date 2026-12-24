@@ -1,0 +1,42 @@
+{{define "content"}}{{$d := .Data}}
+{{if or $d.T $d.Err}}
+<nav class="crumbs" aria-label="Caminho"><a href="/ajuda">Ajuda</a><span class="sep">/</span><a aria-current="page">{{with $d.T}}Chamado {{.Number}}{{else}}Chamado{{end}}</a></nav>
+{{with $d.Err}}<div class="panel sem-suporte"><span class="mark bad">{{template "icon-bad"}}</span><div class="ver-text"><strong>Não foi possível abrir</strong><span class="sub">{{.}}</span></div><a class="btn" href="/ajuda">Voltar</a></div>{{end}}
+{{with $d.T}}{{$t := .}}
+<div class="chamado">
+  <section class="panel conversa">
+    <header class="conversa-topo"><h1 class="wrap">{{.Subject}}</h1><span class="situacao {{.Status}}">{{.Situation}}</span></header>
+    <div class="mensagens" id="mensagens" data-conversa="{{.ID}}" tabindex="0" aria-label="Mensagens">{{template "ticket_messages" .}}</div>
+    {{if .Closed}}<p class="hint conversa-fim">Este chamado está encerrado. Se precisar de mais alguma coisa, abra um novo.</p>
+    {{else}}<div id="resposta">{{template "ticket_reply" (dict "ID" .ID "Body" "" "Err" "")}}</div>{{end}}
+  </section>
+  <aside class="panel chamado-dados">
+    <h2>Detalhes</h2>
+    <dl><dt>Número</dt><dd>{{.Number}}</dd>{{with .CategoryLabel}}<dt>Categoria</dt><dd>{{.}}</dd>{{end}}
+      {{if $d.All}}{{with .Requester.Name}}<dt>Aberto por</dt><dd class="wrap">{{.}}</dd>{{end}}{{end}}
+      <dt>Aberto em</dt><dd>{{data .Created}}</dd>{{if not .Updated.IsZero}}<dt>Última resposta</dt><dd>{{data .Updated}}</dd>{{end}}</dl>
+    {{with .Rating}}<h2>Sua avaliação</h2><p class="nota-dada"><strong>{{.Score}}</strong> de 5</p>{{with .Comment}}<p class="muted wrap">{{.}}</p>{{end}}{{end}}
+    {{if and .Mine (or .CanRate (not .Closed))}}
+    <form class="avaliar" hx-post="/ajuda/avaliar" hx-disabled-elt="find button[type=submit]">
+      <h2>{{if .CanRate}}Como foi o atendimento?{{else}}Já resolveu?{{end}}</h2>
+      <input type="hidden" name="id" value="{{.ID}}">
+      <fieldset class="notas"><legend class="sub">Nota{{if not .Closed}} (opcional){{end}}</legend>
+        {{range $n := .Scores}}<label><input type="radio" name="score" value="{{$n}}"{{if $t.Closed}} required{{end}}><span>{{$n}}</span></label>{{end}}
+      </fieldset>
+      <p class="sub escala"><span>Ruim</span><span>Ótimo</span></p>
+      <textarea name="comment" rows="3" maxlength="2000" placeholder="Comentário (opcional)" aria-label="Comentário"></textarea>
+      <button class="btn block" type="submit">{{if .Closed}}Enviar avaliação{{else}}Encerrar chamado{{end}}</button>
+    </form>{{end}}
+  </aside>
+</div>
+{{end}}
+{{else}}
+<div class="page-head">
+  <div class="title-row"><h1>Ajuda</h1>
+    <span class="tip info" tabindex="0" aria-label="Informações">{{template "icon-info"}}<span class="tip-box" role="tooltip">{{if .IsAdmin}}Você vê os chamados de todos os usuários deste servidor.{{else}}Só você e os administradores veem os seus chamados.{{end}}</span></span>
+  </div>
+  <div class="actions">{{template "refresh"}}{{if not $d.Off}}<button class="btn primary" hx-get="/ajuda/novo" hx-target="#modal">Abrir chamado</button>{{end}}</div>
+</div>
+<div hx-get="/ajuda/lista" hx-trigger="load" hx-swap="outerHTML">{{template "skel_table"}}</div>
+{{end}}
+{{end}}

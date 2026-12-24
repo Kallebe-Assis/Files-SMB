@@ -7,7 +7,7 @@
   <div class="actions">{{template "refresh"}}</div>
 </div>
 
-{{with $d.ConfErr}}<div class="alert error">Não foi possível ler o smb.conf: {{.}}</div>{{end}}
+{{with $d.ConfErr}}<div class="alert error">{{.}}</div>{{end}}
 
 <div class="summary">
   <div class="stat">
@@ -34,7 +34,7 @@
   </div>
 </div>
 
-<div hx-get="/dash/storage" hx-trigger="load" hx-swap="outerHTML">{{template "lazy" "Calculando o armazenamento…"}}</div>
+<div hx-get="/dash/storage" hx-trigger="load" hx-swap="outerHTML">{{template "skel_disk"}}</div>
 
 {{if .IsAdmin}}
 <h2 class="section-title">Serviço</h2>
@@ -43,8 +43,8 @@
   <div class="actions">
     {{if eq $d.Service.Smbd "active"}}
     <form hx-post="/service/reload" hx-disabled-elt="find button" hx-indicator="#loading"><button class="btn" type="submit">Recarregar config</button></form>
-    <form hx-post="/service/restart" hx-disabled-elt="find button" hx-indicator="#loading" hx-confirm="Reiniciar o smbd derruba as conexões ativas. Use só em último caso. Continuar?"><button class="btn" type="submit">Reiniciar</button></form>
-    <form hx-post="/service/stop" hx-disabled-elt="find button" hx-confirm="Parar o smbd desconecta todos os usuários. Continuar?"><button class="btn danger" type="submit">Parar</button></form>
+    <form hx-post="/service/restart" hx-disabled-elt="find button" hx-indicator="#loading" hx-confirm="Reiniciar derruba as conexões ativas. Use só em último caso." data-confirm-title="Reiniciar o Samba?" data-confirm-ok="Reiniciar" data-confirm-danger><button class="btn" type="submit">Reiniciar</button></form>
+    <form hx-post="/service/stop" hx-disabled-elt="find button" hx-confirm="Todos os usuários são desconectados, e as pastas de rede ficam fora do ar até iniciar de novo." data-confirm-title="Parar o Samba?" data-confirm-ok="Parar" data-confirm-danger><button class="btn danger" type="submit">Parar</button></form>
     {{else}}
     <form hx-post="/service/start" hx-disabled-elt="find button" hx-indicator="#loading"><button class="btn primary" type="submit">Iniciar serviço</button></form>
     {{end}}

@@ -4,6 +4,7 @@
 # Uso (como root, dentro da pasta do pacote extraído):
 #   bash instalar.sh                # painel na porta 8445
 #   bash instalar.sh --porta 9000   # painel em outra porta
+#   bash scripts/instalar.sh        # de um clone do repositório (Painel Origem): baixa o pacote pronto da Release
 #
 # Pela Central NQ: roda sem perguntas; a porta vem de NQ_PORT (cadastro) quando não há --porta.
 # Pode rodar de novo sem perder nada: mantém smb.conf, compartilhamentos, usuários, administrador e configuração.
@@ -14,17 +15,31 @@ set -uo pipefail
 PKG="$(cd "$(dirname "$0")" && pwd)"
 . "$PKG/lib.sh" || { echo "::error:: lib.sh não encontrado em $PKG"; exit 1; }
 
+ARGS=("$@")
 PORTA=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --porta) PORTA="${2:-}"; shift 2 ;;
-    -h|--help) sed -n '2,11p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,13p' "$0"; exit 0 ;;
     install|instalar) shift ;; # a ação pode vir como $1 (mesmo script para várias ações)
     *) echo "::error:: opção desconhecida: $1"; exit 1 ;;
   esac
 done
 
 [[ $EUID -eq 0 ]] || { echo "::error:: rode como root (use: su -)"; exit 1; }
+
+# ---------------- clone do repositório: baixa o pacote pronto e continua pelo instalador dele ----------------
+if do_repositorio "$PKG"; then
+  init_log instalar-repositorio "$@"
+  titulo "Obtendo o pacote"
+  ler_env_repositorio "$PKG/../.env"
+  achar_pacote "$PKG/.." || exit 1
+  baixar_pacote "$PACOTE_URL" instalar.sh
+  trap - EXIT
+  QF_PKG_TMP="$PKG_TMP" exec bash "$PKG_SCRIPT" "${ARGS[@]}"
+fi
+trap apagar_pacote_tmp EXIT
+
 travar
 init_log instalar "$@"
 trap '' HUP # queda do SSH numa execução manual não interrompe
@@ -32,6 +47,7 @@ trap '' HUP # queda do SSH numa execução manual não interrompe
 # reinstalação mantém a porta configurada; 1ª instalação usa a do cadastro da Central (NQ_PORT)
 [[ -z "$PORTA" && -f "$ENVF" ]] && PORTA="$(http_port)"
 [[ -z "$PORTA" && "${NQ_PORT:-0}" =~ ^[1-9][0-9]*$ ]] && PORTA="$NQ_PORT"
+[[ -z "$PORTA" && "${QF_HTTP_ADDR:-}" =~ :([0-9]+)$ ]] && PORTA="${BASH_REMATCH[1]}"
 PORTA="${PORTA:-$PORTA_PADRAO}"
 [[ "$PORTA" =~ ^[0-9]+$ ]] && (( PORTA >= 1 && PORTA <= 65535 )) || incompativel "porta inválida: $PORTA"
 (( PORTA != 445 && PORTA != 139 )) || incompativel "a porta $PORTA é do próprio Samba: cadastre outra porta para o painel"
@@ -124,7 +140,7 @@ install -m 0755 -o root -g root "$PKG/bin/quasarfiles" "$APP/bin/quasarfiles" &&
   && ok "binário instalado e conferido (sha256)" || { erro "falha ao instalar o binário"; voltar; }
 install -m 0755 -o root -g root "$PKG/deploy/helper/qf-helper" "$APP/bin/qf-helper" && confere_sha "$PKG/deploy/helper/qf-helper" "$APP/bin/qf-helper" \
   && ok "helper de sistema instalado e conferido" || { erro "falha ao instalar o helper"; voltar; }
-for s in instalar.sh atualizar.sh desinstalar.sh verificar.sh lib.sh; do
+for s in instalar.sh atualizar.sh desinstalar.sh verificar.sh backup.sh lib.sh; do
   install -m 0750 -o root -g root "$PKG/$s" "$APP/$s" || { erro "falha ao copiar $s"; voltar; }
 done
 install -m 0644 "$PKG/VERSION" "$APP/VERSION"
@@ -147,14 +163,25 @@ QF_TLS_CERT=
 QF_TLS_KEY=
 EOF
   ok "arquivo de configuração criado"
+  # 1ª instalação: aproveita o que veio no ambiente (ver .env.example)
+  for v in QF_DOMAIN_ADDR QF_ALLOWED_ROOTS QF_TLS_CERT QF_TLS_KEY; do
+    [[ -n "${!v:-}" ]] || continue
+    if valor_seguro "${!v}"; then env_put "$v" "\"${!v}\""; ok "$v definido pelo ambiente"
+    else aviso "$v ignorado: o valor tem aspas, \$ ou barra invertida"; fi
+  done
 else
   ok "mantendo a configuração existente"
 fi
-env_put QF_HTTP_ADDR ":$PORTA"
+ENDERECO=":$PORTA"
+if [[ -f "$ENVF" && "$(env_get QF_HTTP_ADDR)" == *":$PORTA" ]]; then ENDERECO="$(env_get QF_HTTP_ADDR)"; fi # mantém o IP escolhido
+re_endereco="^[][0-9a-zA-Z.:-]*:$PORTA\$"
+if [[ $REINSTALL -eq 0 && "${QF_HTTP_ADDR:-}" =~ $re_endereco ]]; then ENDERECO="$QF_HTTP_ADDR"; fi
+env_put QF_HTTP_ADDR "$ENDERECO"
 env_put QF_DATA_DIR "$DATA"
 env_put QF_SMB_CONF "$SMBCONF"
 env_put QF_HELPER "$APP/bin/qf-helper"
 grep -q '^QF_ALLOWED_ROOTS=' "$ENVF" || env_put QF_ALLOWED_ROOTS '"/mnt /srv /data"'
+gravar_central
 chown root:quasarfiles "$ENVF" && chmod 0640 "$ENVF"
 [[ "$(stat -c '%U:%G:%a' "$ENVF")" == root:quasarfiles:640 ]] && ok "$ENVF gravado (porta $PORTA)" || { erro "permissões de $ENVF não ficaram certas"; voltar; }
 

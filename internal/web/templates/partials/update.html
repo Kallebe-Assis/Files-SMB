@@ -1,21 +1,64 @@
+{{define "icon-ok"}}<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="draw" d="M5 12.5l4.5 4.5L19 7.5" pathLength="1"/></svg>{{end}}
+{{define "icon-bad"}}<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path class="draw" d="M12 6v7.5" pathLength="1"/><path d="M12 18h.01"/></svg>{{end}}
+{{define "icon-up"}}<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V6"/><path d="M6 11.5L12 5.5l6 6"/></svg>{{end}}
+
 {{define "update_check"}}
-{{if .Err}}<div class="alert error">Não foi possível verificar: {{.Err}}</div>
-{{else if .New}}{{$n := index .New 0}}
-<p><span class="st warn">Há uma versão nova:</span> <strong>{{$n.Version}}</strong> <span class="muted">({{$n.Commit}}), publicada em {{data $n.Published}}</span></p>
-<ul class="changes">{{range .New}}<li>{{if gt (len $.New) 1}}<span class="muted">{{.Version}}</span> {{end}}{{.Title}}</li>{{end}}</ul>
-{{else}}<p class="st good">O Files-SMB está atualizado.</p>{{end}}
-<div class="actions">
-  {{if and .New (not .Err)}}<form hx-post="/settings/server/update" hx-confirm="Atualizar o Files-SMB para a versão {{(index .New 0).Version}}? O painel fica alguns segundos fora do ar e você precisará entrar de novo. As pastas de rede continuam funcionando.">
-    <input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn primary" type="submit">Atualizar agora</button></form>{{end}}
-  <button type="button" class="btn" hx-get="/settings/server/check?agora=1" hx-target="#update-check" hx-indicator="#loading">Verificar agora</button>
+<div class="ver-state">
+  {{if .Err}}<span class="mark bad">{{template "icon-bad"}}</span>
+  <div class="ver-text"><strong>Não foi possível verificar</strong><span class="sub wrap">{{.Err}}</span></div>
+  {{else if .New}}{{$n := index .New 0}}<span class="mark new">{{template "icon-up"}}</span>
+  <div class="ver-text"><strong>Versão {{$n.Version}} disponível</strong><span class="sub">Publicada em {{data $n.Published}}</span></div>
+  {{else}}<span class="mark good">{{template "icon-ok"}}</span>
+  <div class="ver-text"><strong>O Files-SMB está atualizado</strong><span class="sub">Verificado às {{hora .At}}</span></div>{{end}}
+  <div class="actions">
+    <button type="button" class="btn" data-mostra hx-get="/settings/server/check?agora=1" hx-target="#update-check" hx-indicator="#loading">Verificar agora</button>
+    {{if and .New (not .Err)}}{{$n := index .New 0}}<form hx-post="/settings/server/update" hx-confirm="sim" data-confirm-title="Atualizar o Files-SMB?" data-confirm-ok="Atualizar agora">
+      <input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn primary" type="submit">Atualizar agora</button>
+      <template data-confirm-body>
+        <div class="ver-jump"><div><span class="sub">Instalada</span><strong>{{.Version}}</strong></div><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="M13 6l6 6-6 6"/></svg><div class="to"><span class="sub">Nova</span><strong>{{$n.Version}}</strong></div></div>
+        <ul class="points">
+          <li>O painel fica alguns segundos fora do ar e será preciso entrar de novo.</li>
+          <li>As pastas de rede continuam funcionando.</li>
+          <li>Se a versão nova não subir, a atual volta sozinha.</li>
+        </ul>
+      </template></form>{{end}}
+  </div>
 </div>
-<p class="hint">Verificado às {{hora .At}}.</p>
+{{if and .New (not .Err)}}<div class="news">
+  <h3>O que muda</h3>
+  <ul>{{range .New}}<li><span class="ver-tag">{{.Version}}</span><span class="wrap">{{.Title}}</span></li>{{end}}</ul>
+</div>{{end}}
 {{end}}
 
-{{define "update_status"}}{{with .}}<section class="panel account" data-update{{if .Running}} data-update-watch="{{.Target}}"{{end}}>
-  {{if .Running}}<h3>Atualizando{{with .Target}} para a versão {{.}}{{end}}</h3>
-  <p class="update-now"><span class="spinner small" aria-hidden="true"></span> <span data-update-note role="status">{{or .Step "Iniciando…"}}</span></p>
-  {{else}}<h3>Última atualização pelo painel</h3>
-  <p class="st-line {{if .OK}}good{{else}}bad{{end}}">{{.Result}}</p>{{with .Detail}}<p class="sub">{{.}}</p>{{end}}{{end}}
-  {{if .Log}}<details{{if and (not .OK) (not .Running)}} open{{end}}><summary>Registro</summary><pre class="log">{{.Log}}</pre></details>{{end}}
-</section>{{end}}{{end}}
+{{define "update_log"}}{{range .}}<li class="{{.State}}"><span class="step-title">{{.Title}}</span>{{with .Lines}}<ul>{{range .}}<li class="{{.Kind}}">{{.Text}}</li>{{end}}</ul>{{end}}</li>{{end}}{{end}}
+
+{{define "update_progress"}}{{if .Running}}
+<div class="upd" data-update-watch="{{.Target}}">
+  <div class="upd-top"><span class="spinner big" aria-hidden="true"></span>
+    <div><h2 id="upd-title">Atualizando{{with .Target}} para a versão {{.}}{{end}}</h2><p class="muted" data-update-note role="status">{{or .Step "Iniciando…"}}</p></div></div>
+  <ol class="phases" data-update-phases>{{range .Phases}}<li class="{{.State}}">{{.Title}}</li>{{end}}</ol>
+  <details><summary>Acompanhar o registro</summary><ol class="steps" data-update-log>{{template "update_log" .Steps}}</ol></details>
+  <p class="hint">Pode deixar esta janela aberta: ela avisa quando terminar. As pastas de rede continuam funcionando.</p>
+</div>
+{{else}}{{template "update_end" .End}}{{end}}{{end}}
+
+{{define "update_end"}}<div class="upd upd-end">
+  <span class="mark big {{if .OK}}good{{else}}bad{{end}}">{{if .OK}}{{template "icon-ok"}}{{else}}{{template "icon-bad"}}{{end}}</span>
+  <h2 id="upd-title">{{.Title}}</h2>
+  <p class="muted" role="status">{{.Text}}</p>
+  {{with .Detail}}<p class="upd-detail wrap">{{.}}</p>{{end}}
+  <a class="btn primary" href="{{.Href}}">{{.Button}}</a>
+</div>{{end}}
+
+{{define "update_last"}}<section class="panel last-update">
+  <div class="ver-state">
+    <span class="mark {{if .OK}}good{{else}}bad{{end}}">{{if .OK}}{{template "icon-ok"}}{{else}}{{template "icon-bad"}}{{end}}</span>
+    <div class="ver-text"><span class="label">Última atualização pelo painel</span><strong>{{.Result}}</strong>
+      {{with .Detail}}<span class="err wrap">{{.}}</span>{{end}}
+      {{if not .Started.IsZero}}<span class="sub">{{data .Started}}{{with .Took}} · levou {{.}}{{end}}</span>{{end}}</div>
+  </div>
+  {{if .Steps}}<details{{if not .OK}} open{{end}}><summary>Registro{{with .Warns}} <span class="st warn">{{.}} aviso(s)</span>{{end}}</summary>
+    <ol class="steps">{{template "update_log" .Steps}}</ol>
+    <button type="button" class="btn small" data-copy="{{.Log}}">Copiar registro</button>
+  </details>{{end}}
+</section>{{end}}
